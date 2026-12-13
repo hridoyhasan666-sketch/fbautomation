@@ -1,25 +1,35 @@
 """
-Quote reels: a public-domain quote read slowly over 1-3 calm, mood-matched illustrations.
-No AI text: quotes come from data/quotes.yaml (same rotation as the photocards),
-pictures from assets/backgrounds/<mood>/ (least recently used first), voice from Kokoro.
+Reels by vibe. Each reel has one vibe (config.yaml -> reel_vibes), and everything follows it:
+  - text: new lines written by Gemini in the writer persona for that vibe, or (calm vibes only,
+    `quote_share` of the time) a checked public-domain quote from data/quotes.yaml;
+  - music: a copyright-free track from assets/audio/<vibe>/;
+  - pictures: 1-3 no-face backgrounds from the vibe's mood folders, least recently used first;
+  - pace: how long captions stay, how fast pictures zoom and dissolve.
+If Gemini fails, the reel falls back to a classic quote with the reflective or cozy vibe: never filler text.
 
 The video is uploaded to Cloudflare R2; the database keeps only its key (posts.media_key).
 Nothing reaches Facebook until the reel is approved in Telegram.
 """
 
+import difflib
 import os
 import random
+import re
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from utils.config import CONFIG
-from db.database import save_post, get_connection
-from generate.quotes import pick_quote, QUESTIONS
-from render.quote_reel import render_quote_reel, images_for_length
+from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
+from generate.quotes import load_quotes, used_quote_ids, QUESTIONS
+from render.quote_reel import render_quote_reel, render_text_reel, images_for_length
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REEL_CFG = CONFIG.get("reels", {})
+VIBES: Dict[str, Dict] = CONFIG.get("reel_vibes", {})
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".ogg")
+# Quote moods that suit each calm vibe.
+QUOTE_MOODS = {"reflective": {"dusk", "night", "rain"}, "cozy": {"golden", "snow", "morning", "daylight", "rain"}}
 
 
 def _abs(path: str) -> str:
@@ -29,6 +39,8 @@ def _abs(path: str) -> str:
 def _rel(path: str) -> str:
     return os.path.relpath(path, BASE_DIR).replace("\\", "/")
 
+
+# ---------------------------------------------------------------- pictures and music
 
 def list_backgrounds(mood: Optional[str] = None) -> List[str]:
     root = _abs(REEL_CFG.get("backgrounds_dir", "assets/backgrounds"))
@@ -40,73 +52,206 @@ def list_backgrounds(mood: Optional[str] = None) -> List[str]:
     return out
 
 
-def recent_backgrounds() -> List[str]:
-    """Background files used by reels, most recent first."""
+def _recent_assets(column: str) -> List[str]:
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT bg_assets FROM posts WHERE media_type = 'reel' AND bg_assets IS NOT NULL "
+            f"SELECT {column} FROM posts WHERE media_type = 'reel' AND {column} IS NOT NULL "
             "AND status != 'rejected' ORDER BY created_at DESC LIMIT 200").fetchall()
-    return [b for r in rows for b in (r["bg_assets"] or "").split(",") if b]
+    return [b for r in rows for b in (r[column] or "").split(",") if b]
 
 
-def pick_backgrounds(moods: List[str], n: int) -> List[str]:
-    """Up to n pictures that match the quote's moods, never-used and least-recently-used first."""
-    pool, mood_rank = [], {}
-    for i, m in enumerate(moods):
-        for p in list_backgrounds(m):
-            if p not in mood_rank:
-                mood_rank[p] = i
-                pool.append(p)
-    if not pool:
-        pool = list_backgrounds()
-        mood_rank = {p: 0 for p in pool}
-        if pool:
-            print(f"[Reels] No backgrounds for moods {moods}; using any folder. Add some to assets/backgrounds/.")
-    if not pool:
-        raise RuntimeError("No background images in assets/backgrounds/. Add some before making reels.")
-
-    recent = recent_backgrounds()
+def _least_recent(pool: List[str], recent: List[str], rank: Optional[Dict[str, int]] = None) -> List[str]:
     last_used = {}
     for i, p in enumerate(recent):
         last_used.setdefault(p, i)            # 0 = used most recently
     never = len(recent) + 1
-    pool.sort(key=lambda p: (-last_used.get(p, never), mood_rank[p], random.random()))
-    return pool[:max(1, min(n, len(pool)))]
+    rank = rank or {}
+    return sorted(pool, key=lambda p: (-last_used.get(p, never), rank.get(p, 0), random.random()))
 
 
-def pick_music() -> Optional[str]:
-    folder = _abs(REEL_CFG.get("audio_dir", "assets/audio"))
+def pick_backgrounds(moods: List[str], n: int) -> List[str]:
+    """Up to n pictures from the mood folders (in order of preference), least recently used first."""
+    pool, rank = [], {}
+    for i, m in enumerate(moods):
+        for p in list_backgrounds(m):
+            if p not in rank:
+                rank[p] = i
+                pool.append(p)
+    if not pool:
+        pool = list_backgrounds()
+        if pool:
+            print(f"[Reels] No backgrounds for moods {moods}; using any folder. Add some to assets/backgrounds/.")
+    if not pool:
+        raise RuntimeError("No background images in assets/backgrounds/. Add some before making reels.")
+    return _least_recent(pool, _recent_assets("bg_assets"), rank)[:max(1, min(n, len(pool)))]
+
+
+def pick_music(vibe: str) -> Optional[str]:
+    """A track from assets/audio/<vibe>/, least recently used first."""
+    folder = os.path.join(_abs(REEL_CFG.get("audio_dir", "assets/audio")), vibe)
     if not os.path.isdir(folder):
+        print(f"[Reels] No music folder for vibe '{vibe}'.")
         return None
-    tracks = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith((".mp3", ".wav", ".m4a", ".ogg"))]
-    return random.choice(tracks) if tracks else None
+    tracks = [_rel(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if f.lower().endswith(AUDIO_EXT)]
+    if not tracks:
+        return None
+    with get_connection() as conn:
+        rows = conn.execute("SELECT source_line FROM posts WHERE media_type = 'reel' AND source_line LIKE '%music: %' "
+                            "ORDER BY created_at DESC LIMIT 50").fetchall()
+    names = [r["source_line"].rsplit("music: ", 1)[1].strip() for r in rows]
+    recent = [t for n in names for t in tracks if os.path.splitext(os.path.basename(t))[0] == n]
+    return _least_recent(tracks, recent)[0]
 
 
-def build_caption(q: Dict[str, Any], reveal: bool) -> str:
-    tags = REEL_CFG.get("hashtags", []) + CONFIG.get("caption", {}).get("brand_hashtags", [])
-    if reveal:
-        head = f"— {q['author']}, {q['book']} ({q['year']})" if q.get("book") else f"— {q['author']}"
-    else:
-        head = random.choice(QUESTIONS["writer"])
-    return f"{head}\n\n{' '.join(tags)}".strip()
+# ---------------------------------------------------------------- text
+
+def _tag(text: str) -> str:
+    """'F. Scott Fitzgerald' -> '#FScottFitzgerald'."""
+    words = re.sub(r"[^A-Za-z0-9 ]", " ", text).split()
+    return "#" + "".join(w[:1].upper() + w[1:] for w in words) if words else ""
 
 
-def generate_quote_reel() -> Optional[Dict[str, Any]]:
+def _persona() -> str:
+    return open(os.path.join(BASE_DIR, "personas", "core.md"), encoding="utf-8").read()
+
+
+def _style_ok(text: str) -> Tuple[bool, str]:
+    from generate.gates import GateChecker
+    return GateChecker().check_style(text)
+
+
+def write_vibe_text(vibe: str) -> Optional[Dict[str, Any]]:
+    """New reel text for a vibe: 2-5 short caption lines + a caption + theme tags. None if Gemini fails."""
+    from generate.llm import call_json
+    v = VIBES[vibe]
+    recent = get_recent_hooks(limit=40)
+    avoid = "\n".join(f"- {h}" for h in recent[:15])
+    prompt = (
+        f"{_persona()}\n\n"
+        f"You are writing the on-screen text for a short Facebook Reel with the vibe \"{v['label']}\".\n"
+        f"What to write: {v['brief']}\n\n"
+        "The text appears one line at a time over a picture and matching music, with no voice. Rules:\n"
+        "- 2 to 5 lines, each line at most 9 words, at most 40 words in total. One idea only.\n"
+        "- It must make sense in 5 seconds and feel true. Plain, warm words. No emojis, no hashtags, no links, "
+        "no exact years, at most one exclamation mark. Not a famous quote, and not attributed to anyone.\n"
+        "- The last line is the strongest: the punchline, the turn, or the line people screenshot.\n"
+        f"- Do not repeat or closely echo these recent openings:\n{avoid or '- (none)'}\n\n"
+        "Also write the Facebook caption: 1 or 2 short sentences (at most 25 words) that add to the text without "
+        "repeating it, and end with an easy question or a 'tag someone who...' that invites comments.\n"
+        'Return JSON: {"lines": ["...", "..."], "caption": "..."}'
+    )
+    for attempt in range(3):
+        out = call_json(prompt, primary_key="draft", temperature=0.95) or {}
+        lines = [str(x).strip().strip('"') for x in out.get("lines", []) if str(x).strip()]
+        caption = (out.get("caption") or "").strip().strip('"')
+        text = " ".join(lines)
+        problems = []
+        if not 2 <= len(lines) <= 6 or len(text.split()) > 45 or any(len(x.split()) > 11 for x in lines):
+            problems.append("wrong length")
+        for part in (text, caption):
+            ok, why = _style_ok(part) if part else (False, "empty")
+            if not ok:
+                problems.append(why)
+        if "#" in caption or not caption:
+            problems.append("bad caption")
+        if any(difflib.SequenceMatcher(None, lines[0].lower(), h.lower()).ratio() > 0.8 for h in recent if lines):
+            problems.append("too close to a recent reel")
+        if not problems:
+            return {"lines": lines, "caption": caption}
+        print(f"[Reels] {vibe} text attempt {attempt + 1} rejected: {', '.join(problems)}")
+    return None
+
+
+def write_quote_caption(q: Dict[str, Any]) -> str:
+    """A short caption line for a classic quote, in the persona voice. Falls back to a fixed line."""
+    try:
+        from generate.llm import call_json
+        prompt = (
+            f"{_persona()}\n\nWrite the caption for a calm Facebook Reel that shows this public-domain quote:\n"
+            f'"{q["text"]}" ({q["author"]}, {q.get("book", "")})\n\n'
+            "ONE short caption: 1 or 2 sentences, at most 28 words. Plain warm words, connect it to modern life, no "
+            "emojis, no hashtags, no exclamation marks, no years, no quote marks, don't repeat the quote or name the "
+            "author. End with a short, gentle question that invites comments.\n"
+            'Return JSON: {"caption": "..."}')
+        line = ((call_json(prompt, primary_key="draft", temperature=0.8) or {}).get("caption") or "").strip().strip('"')
+        if line and _style_ok(line)[0] and len(line.split()) <= 35 and "#" not in line:
+            return line
+    except Exception as e:
+        print(f"[Reels] Quote caption failed ({e}).")
+    return random.choice([
+        "Some sentences were written long before phones, and still know exactly how you feel. Which line stays with you?",
+        "Our great-grandparents read these words by lamplight. We scroll past them at midnight. Do they still land?",
+        "Old ink, modern problem. Read it twice. Who would you send this to?",
+    ])
+
+
+def build_hashtags(vibe: str, extra: List[str], quote: bool) -> List[str]:
+    cap = REEL_CFG.get("caption", {})
+    tags = list(cap.get("reach_hashtags", []))
+    if quote:
+        tags += list(cap.get("niche_hashtags", [])) + extra
+    tags += VIBES.get(vibe, {}).get("hashtags", [])
+    tags += CONFIG.get("caption", {}).get("brand_hashtags", [])
+    seen, out = set(), []
+    for t in tags:
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out[:int(cap.get("max_hashtags", 12))]
+
+
+def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
+    """An unused quote whose mood suits the vibe (calm vibes only)."""
+    moods = QUOTE_MOODS.get(vibe)
+    if not moods:
+        return None
+    used = set(used_quote_ids())
+    fits = [q for q in load_quotes() if set(q.get("mood") or []) & moods]
+    fresh = [q for q in fits if q["id"] not in used]
+    return random.choice(fresh) if fresh else None
+
+
+# ---------------------------------------------------------------- build
+
+def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
     from storage import r2
-    in_ci = os.getenv("GITHUB_ACTIONS") == "true"
-    if in_ci and not r2.is_configured():
+    if os.getenv("GITHUB_ACTIONS") == "true" and not r2.is_configured():
         raise RuntimeError("R2 secrets are missing: reels can't be stored for the approval run.")
+    if vibe not in VIBES:
+        raise ValueError(f"Unknown reel vibe '{vibe}'")
 
-    q = pick_quote()
-    reveal = bool(REEL_CFG.get("reveal_author", True))
-    words = len(q["text"].split())
+    quote, text = None, None
+    if random.random() < float(VIBES[vibe].get("quote_share", 0)):
+        quote = pick_vibe_quote(vibe)
+    if not quote:
+        text = write_vibe_text(vibe)
+        if not text:
+            # Gemini failed: a calm classic quote instead of weak text, with music and pace to match it.
+            vibe = random.choice(["reflective", "cozy"])
+            quote = pick_vibe_quote(vibe) or pick_vibe_quote("cozy" if vibe == "reflective" else "reflective")
+            if not quote:
+                print("[Reels] No text and no unused quote; skipping this reel.")
+                return None
+            print(f"[Reels] Falling back to a classic quote ({vibe}).")
+
+    v = VIBES[vibe]
+    options = {**REEL_CFG.get("render", {}), **v.get("pace", {})}
+    words = len((quote["text"] if quote else " ".join(text["lines"])).split())
     n = images_for_length(words, int(REEL_CFG.get("max_images", 3)))
-    images = pick_backgrounds(q.get("mood") or [], n)
+    moods = list(v.get("backgrounds", []))
+    if quote:
+        moods = [m for m in quote.get("mood", []) if m in moods] + moods
+    images = pick_backgrounds(moods, n)
+    music = pick_music(vibe)
 
     post_id = f"post-{uuid.uuid4().hex[:8]}"
     out = _abs(os.path.join(REEL_CFG.get("output_dir", "data/rendered_reels"), f"reel_{post_id}.mp4"))
-    info = render_quote_reel(q, [_abs(p) for p in images], out, music=pick_music(), reveal=reveal,
-                             options=REEL_CFG.get("render", {}))
+    if quote:
+        info = render_quote_reel(quote, [_abs(p) for p in images], out, music=_abs(music) if music else None,
+                                 reveal=True, options=options)
+    else:
+        info = render_text_reel(text["lines"], [_abs(p) for p in images], out,
+                                music=_abs(music) if music else None, options=options)
     used = images[:info.get("images", len(images))]
 
     media_key = None
@@ -121,20 +266,29 @@ def generate_quote_reel() -> Optional[Dict[str, Any]]:
             TelegramApprovalBot().notify(f"⚠️ Reel not made: {e} Nothing was uploaded, so nothing is charged.")
             return None
 
-    answer = f"{q['author']} — {q['book']} ({q['year']})"
-    if q.get("note"):
-        answer += f" · {q['note']}"
+    track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
+    if quote:
+        book = f", {quote['book']}" + (f" ({quote['year']})" if quote.get("year") else "") if quote.get("book") else ""
+        caption = f"{write_quote_caption(quote)}\n\n— {quote['author']}{book}"
+        tags = build_hashtags(vibe, [_tag(quote["author"]), _tag(quote.get("book", ""))], quote=True)
+        hook, body, topic = quote["text"][:200], quote["text"], quote["id"]
+        note = f"{quote['author']} — {quote.get('book', '')} ({quote.get('year', '')})"
+    else:
+        caption = text["caption"]
+        tags = build_hashtags(vibe, [], quote=False)
+        hook, body = text["lines"][0], "\n".join(text["lines"])
+        topic, note = f"vibe:{vibe}", "Original text"
     record = {
         "post_id": post_id,
-        "seed_id": "quotes",
-        "candidate_id": q["id"],
-        "format": "quote_reel",
-        "pillar": "quotes",
-        "topic": q["id"],
-        "selected_hook": q["text"][:200],
-        "body": q["text"],
-        "source_line": answer,
-        "full_caption": build_caption(q, reveal),
+        "seed_id": "quotes" if quote else f"vibe:{vibe}",
+        "candidate_id": quote["id"] if quote else "",
+        "format": f"reel_{vibe}",
+        "pillar": vibe,
+        "topic": topic,
+        "selected_hook": hook,
+        "body": body,
+        "source_line": f"{note} · {v['label']} · music: {track}",
+        "full_caption": f"{caption}\n\n{' '.join(tags)}",
         "card_image_path": "",
         "reel_video_path": _rel(out),
         "media_type": "reel",
@@ -143,5 +297,12 @@ def generate_quote_reel() -> Optional[Dict[str, Any]]:
         "status": "pending_approval",
     }
     save_post(record)
-    print(f"[Reels] Created {post_id}: {q['id']} over {', '.join(used)} ({info['seconds']}s).")
+    add_hook_to_history(hook)
+    print(f"[Reels] Created {post_id} [{vibe}] {'quote ' + quote['id'] if quote else 'new text'} "
+          f"over {', '.join(used)} with {track} ({info['seconds']}s).")
     return record
+
+
+def generate_quote_reel() -> Optional[Dict[str, Any]]:
+    """Older format name: a calm classic-quote reel."""
+    return generate_reel("reflective")

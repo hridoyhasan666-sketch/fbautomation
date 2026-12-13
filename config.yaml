@@ -36,7 +36,9 @@ generation:
   # Don't reuse a topic that was used in the last N posts
   topic_cooldown_posts: 40
   # Only these formats are generated. Delete this line (or list more) to bring the old formats back.
-  enabled_formats: ["quote_reel"]
+  # Each reel vibe is its own format, so the weekly learning shifts the mix toward what people engage with.
+  enabled_formats: ["reel_humor", "reel_reflective", "reel_satisfying", "reel_empowering",
+                    "reel_aspirational", "reel_energetic", "reel_cozy"]
 
 # "Guess the quote" photocards (the quotes live in data/quotes.yaml)
 quotes:
@@ -44,21 +46,83 @@ quotes:
     writer: ["#GuessTheWriter", "#Quotes", "#ClassicLiterature", "#BookLovers", "#BookQuotes"]
     book: ["#GuessTheBook", "#Quotes", "#ClassicBooks", "#BookLovers", "#BookQuotes"]
 
-# Quote reels: the quote read slowly over 1-3 mood-matched pictures (no faces), approved in Telegram.
+# Quote reels: the quote in slow captions over 1-3 mood-matched pictures (no faces) and soft music, approved in Telegram.
 reels:
   reveal_author: true          # false = end on "— ?" and ask "who wrote this?" instead
   backgrounds_dir: "assets/backgrounds"   # one folder per mood; see its README
-  audio_dir: "assets/audio"    # optional quiet music; empty folder = voice only
+  audio_dir: "assets/audio"    # copyright-free calm music; one track is picked at random per reel
   output_dir: "data/rendered_reels"
   max_images: 3
-  hashtags: ["#Quotes", "#ClassicLiterature", "#BookQuotes", "#Reels"]
+  # Caption = a short line in the persona voice (Gemini) + "— Author, Book (Year)" + hashtags:
+  #   reach + niche + #Author + #Book + 1-2 themes Gemini picks from theme_hashtags + #SincerelyYours
+  caption:
+    reach_hashtags: ["#reels", "#fbreels", "#quotes", "#quoteoftheday"]
+    niche_hashtags: ["#classicliterature", "#bookquotes", "#booklovers"]
+    theme_hashtags: ["#lifequotes", "#lovequotes", "#deepquotes", "#wisdom", "#philosophy", "#motivation",
+                     "#selfgrowth", "#mindfulness", "#hope", "#healing", "#inspiration", "#poetry", "#nostalgia"]
+    max_hashtags: 12
   render:
-    voice: "am_michael"
-    voice_speed: 0.8           # lower = slower
-    line_pause: 0.9            # seconds of silence after a line
+    narrate: false             # no voice: captions only, over soft music from assets/audio/
+    read_base: 1.4             # seconds each caption stays on screen...
+    read_per_word: 0.42        # ...plus this per word (raise both for slower)
+    line_pause: 0.9            # extra seconds after a line
     sentence_pause: 1.4        # ... after a line that ends a sentence
-    music_volume: 0.18
+    loudness: -16              # music level (LUFS); -18 is softer, -14 louder
     watermark: "Sincerely Yours"
+
+# Reel vibes. For each one: what Gemini writes (brief), which music folder (assets/audio/<vibe>/) and picture
+# moods it uses, how fast captions move (pace), its theme hashtags, and how often it uses a classic quote
+# instead of new text (quote_share; quotes only for calm vibes). Text, music and pace always match.
+reel_vibes:
+  humor:
+    label: "Relatable & Chaotic Humor"
+    brief: "Relatable, slightly chaotic everyday humor about modern life: phones, group chats, Monday mornings, online shopping, sleep schedules, adulting. The kind of thing people tag a friend in. Set it up plainly and land the punchline in the last line."
+    backgrounds: [daylight, morning, golden]
+    quote_share: 0
+    pace: { read_base: 1.0, read_per_word: 0.30, line_pause: 0.35, sentence_pause: 0.6, lead_in: 0.4, tail: 1.6, zoom: 1.08, dissolve: 0.4 }
+    hashtags: ["#relatable", "#funny", "#humor", "#mood"]
+  reflective:
+    label: "Reflective & Honest"
+    brief: "Honest, quiet truths about life, people, time, love and growing up. Simple words, a little ache, no clichés and no preaching. The kind of line people read twice."
+    backgrounds: [dusk, night, rain]
+    quote_share: 0.5
+    pace: { read_base: 1.4, read_per_word: 0.42, line_pause: 0.9, sentence_pause: 1.4, lead_in: 0.8, tail: 2.2, zoom: 1.06, dissolve: 0.9 }
+    hashtags: ["#deepquotes", "#lifequotes", "#reflection", "#honest"]
+  satisfying:
+    label: "Satisfying"
+    brief: "Small satisfying moments and things clicking into place: a clean desk, a list with everything ticked, the perfect fit, the first sip of coffee, a quiet room after a long day. Sensory and specific, each line a tiny relief."
+    backgrounds: [daylight, golden, morning]
+    quote_share: 0
+    pace: { read_base: 1.2, read_per_word: 0.36, line_pause: 0.6, sentence_pause: 0.9, lead_in: 0.6, tail: 1.8, zoom: 1.06, dissolve: 0.7 }
+    hashtags: ["#satisfying", "#smallpleasures", "#simplejoys", "#slowliving"]
+  empowering:
+    label: "Empowering & Structured"
+    brief: "Firm, structured encouragement: short rules or steps for a better life, each line one clear point. Confident and kind, never preachy, no hustle-culture clichés."
+    backgrounds: [morning, daylight]
+    quote_share: 0
+    pace: { read_base: 1.1, read_per_word: 0.33, line_pause: 0.5, sentence_pause: 0.8, lead_in: 0.5, tail: 1.8, zoom: 1.08, dissolve: 0.5 }
+    hashtags: ["#motivation", "#selfgrowth", "#mindset", "#discipline"]
+  aspirational:
+    label: "Aspirational & Playful"
+    brief: "Light, dreamy and playful: the life someone is quietly building, small adventures, a future self, little wins. Hopeful and fun, with a wink."
+    backgrounds: [morning, golden, daylight]
+    quote_share: 0
+    pace: { read_base: 1.2, read_per_word: 0.36, line_pause: 0.6, sentence_pause: 1.0, lead_in: 0.6, tail: 1.8, zoom: 1.07, dissolve: 0.7 }
+    hashtags: ["#dreambig", "#positivevibes", "#goals", "#inspiration"]
+  energetic:
+    label: "Energetic & Curious"
+    brief: "Lively curiosity about everyday life then and now: well-known, true things about how people lived a century ago compared with today, told in a way that makes people think 'wait, really?'. Only general, widely known facts: never invent numbers, names, dates or specifics."
+    backgrounds: [daylight, morning]
+    quote_share: 0
+    pace: { read_base: 1.0, read_per_word: 0.30, line_pause: 0.35, sentence_pause: 0.6, lead_in: 0.4, tail: 1.6, zoom: 1.10, dissolve: 0.4 }
+    hashtags: ["#didyouknow", "#curious", "#history", "#learnsomethingnew"]
+  cozy:
+    label: "Cozy & Calming"
+    brief: "Warm, soft and slow: rainy evenings, tea, blankets, handwritten letters, a lamp on in the window, rest without guilt. Gentle comfort, like a deep breath."
+    backgrounds: [golden, snow, rain]
+    quote_share: 0.4
+    pace: { read_base: 1.6, read_per_word: 0.46, line_pause: 1.0, sentence_pause: 1.6, lead_in: 0.9, tail: 2.4, zoom: 1.05, dissolve: 1.1 }
+    hashtags: ["#cozy", "#calm", "#slowliving", "#selfcare"]
 
 # Cloudflare R2 free-tier guard: the system must never pass the free tier
 # (10 GB storage, 1M Class A and 10M Class B operations a month). These budgets sit far below it;
@@ -132,8 +196,22 @@ pillars:
       - "fear of missing out, 1900s edition"
 
 formats:
+  reel_humor:
+    initial_weight: 0.15
+  reel_reflective:
+    initial_weight: 0.15
+  reel_satisfying:
+    initial_weight: 0.14
+  reel_empowering:
+    initial_weight: 0.14
+  reel_aspirational:
+    initial_weight: 0.14
+  reel_energetic:
+    initial_weight: 0.14
+  reel_cozy:
+    initial_weight: 0.14
   quote_reel:
-    initial_weight: 0.30
+    initial_weight: 0.10
   guess_quote:
     initial_weight: 0.30
   then_vs_now:

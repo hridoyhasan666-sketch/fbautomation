@@ -2,15 +2,17 @@
 Quote Reel renderer: 1080x1920 vertical video for Facebook Reels.
 
 Look: one to three calm illustrations (no faces), each with a very slow push-in and a soft dissolve
-between them, film grain, dust specks, drifting glow particles, a handwritten caption that changes
-in step with the voice, the script watermark, and optional quiet music under a slow, calm voice.
+between them, film grain, dust specks, drifting glow particles, a handwritten caption line by line,
+the script watermark, and soft copyright-free piano music. No voice by default: each caption stays
+on screen long enough to read slowly.
 
 Two ways in:
     render_quote_reel(quote, images, out_path)        # used by the daily pipeline (generate/reels.py)
     python -m render.quote_reel reels/sample.yaml     # hand-written scenes, for manual tests
 
-Voice uses Kokoro (open-source, Apache-2.0, runs offline through kokoro-onnx). Model files are not in
-the repo: set KOKORO_DIR to a folder holding kokoro-v1.0.onnx and voices-v1.0.bin (default models/kokoro).
+Optional voice ("narrate": true, and in YAML reels with a voice section): Kokoro (Apache-2.0, offline,
+kokoro-onnx). Model files are not in the repo: set KOKORO_DIR to a folder holding kokoro-v1.0.onnx and
+voices-v1.0.bin (default models/kokoro). The voice is kept dry, and the music ducks under it.
 
 Output follows Meta's Reels spec: H.264 High, yuv420p, progressive, constant 30 fps, a keyframe every
 2 seconds (closed GOP), AAC-LC stereo at 48 kHz, +faststart, 3 to 90 seconds.
@@ -40,19 +42,23 @@ VOICE_SR = 24000
 AUDIO_SR = 48000
 MIN_SECONDS, MAX_SECONDS = 3.0, 90.0
 
-# Slow by default: the user wants the voice never to sound rushed.
+# Calm and slow by default. No voice: captions are timed for slow reading over soft music.
 DEFAULTS = {
+    "narrate": False,          # True = read the lines aloud with Kokoro (needs the voice model)
+    "read_base": 1.4,          # silent mode: seconds a caption stays, plus...
+    "read_per_word": 0.42,     # ...this much per word (slow reading pace)
+    "loudness": -16,           # target LUFS of the final mix
     "voice": "am_michael",
     "voice_speed": 0.8,        # Kokoro speed (1.0 = normal)
-    "line_pause": 0.9,         # silence after a line that ends mid-sentence
-    "sentence_pause": 1.4,     # silence after a line that ends a sentence
+    "line_pause": 0.9,         # extra time after a line that ends mid-sentence
+    "sentence_pause": 1.4,     # extra time after a line that ends a sentence
     "lead_in": 0.8,            # quiet image before the first word
     "tail": 2.2,               # hold on the last line after the voice ends
     "min_line_seconds": 2.6,
     "max_words_per_line": 7,
     "zoom": 1.06,              # push-in over the whole time an image is on screen
     "dissolve": 0.9,           # seconds of crossfade between images
-    "music_volume": 0.18,
+    "music_volume": 0.25,      # music level under a voice (music alone is set by "loudness")
     "watermark": "Sincerely Yours",
 }
 
@@ -391,19 +397,27 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     ff = ffmpeg_exe()
     rng = np.random.default_rng(seed)
 
-    voices = synth_lines([s.get("say", "") for s in segments], o["voice"], float(o["voice_speed"]))
+    narrate = bool(o["narrate"])
+    if narrate:
+        voices = synth_lines([s.get("say", "") for s in segments], o["voice"], float(o["voice_speed"]))
+    else:
+        voices = [np.zeros(0, dtype=np.float32) for _ in segments]
 
-    # Timing follows the voice: line, then a pause (longer at the end of a sentence).
+    # Timing follows the voice (or slow reading when silent), then a pause, longer after a sentence.
     durations, voice_at = [], []
     for i, (seg, a) in enumerate(zip(segments, voices)):
         lead = float(o["lead_in"]) if i == 0 else 0.25
-        spoken = len(a) / VOICE_SR
+        if narrate:
+            spoken = len(a) / VOICE_SR
+        else:
+            words = len((seg.get("text", "") + " " + seg.get("sub", "")).split())
+            spoken = float(o["read_base"]) + float(o["read_per_word"]) * words
         if i == len(segments) - 1:
             after = float(o["tail"])
         elif seg.get("pause") is not None:
             after = float(seg["pause"])
         else:
-            ends_sentence = re.search(r"[.!?…]['\"”’]?$", seg.get("say", "").strip()) is not None
+            ends_sentence = re.search(r"[.!?…]['\"”’]?$", (seg.get("say") or seg.get("text", "")).strip()) is not None
             after = float(o["sentence_pause"] if ends_sentence else o["line_pause"])
         durations.append(max(lead + spoken + after, float(o["min_line_seconds"])))
         voice_at.append(lead)
@@ -418,20 +432,20 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     n_frames = sum(frame_counts)
     T = n_frames / FPS
 
-    voice_track = np.zeros(int((T + 0.5) * VOICE_SR), dtype=np.float32)
-    t = 0.0
-    for i, a in enumerate(voices):
-        start = int((t + voice_at[i]) * VOICE_SR)
-        voice_track[start:start + len(a)] += a
-        t += frame_counts[i] / FPS
-    peak = np.abs(voice_track).max() or 1.0
-    voice_track *= 0.85 / peak
-
     tmp = tempfile.mkdtemp(prefix="reel_")
     try:
-        import soundfile as sf
-        voice_wav = os.path.join(tmp, "voice.wav")
-        sf.write(voice_wav, voice_track, VOICE_SR)
+        voice_wav = None
+        if narrate:
+            voice_track = np.zeros(int((T + 0.5) * VOICE_SR), dtype=np.float32)
+            t = 0.0
+            for i, a in enumerate(voices):
+                start = int((t + voice_at[i]) * VOICE_SR)
+                voice_track[start:start + len(a)] += a
+                t += frame_counts[i] / FPS
+            voice_track *= 0.85 / (np.abs(voice_track).max() or 1.0)
+            import soundfile as sf
+            voice_wav = os.path.join(tmp, "voice.wav")
+            sf.write(voice_wav, voice_track, VOICE_SR)
 
         # Frames for each image: from its first segment to its last.
         img_frames: Dict[int, int] = {}
@@ -490,25 +504,44 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
         if proc.wait() != 0:
             raise RuntimeError("ffmpeg failed while encoding frames")
 
-        # Audio: light room echo on the voice, optional quiet music, loudness-normalised, AAC-LC 48 kHz.
-        voice_chain = f"aresample={AUDIO_SR},aecho=0.8:0.6:70:0.18"
-        norm = f"apad,atrim=0:{T:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample={AUDIO_SR}"
-        inputs = ["-i", voice_wav]
-        if music:
-            vol = float(o["music_volume"])
-            fc = (f"[0:a]{voice_chain}[v];"
-                  f"[1:a]aresample={AUDIO_SR},atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={vol},"
-                  f"afade=t=in:d=1.5,afade=t=out:st={max(T - 2.5, 0):.3f}:d=2.5[m];"
-                  f"[v][m]amix=inputs=2:normalize=0:duration=longest,{norm}[a]")
-            inputs += ["-stream_loop", "-1", "-i", music]
+        # Audio, AAC-LC 48 kHz, loudness-normalised:
+        #  - music only: soft fade in/out;
+        #  - voice: dry and close (no room echo), music ducks under it while it speaks;
+        #  - neither: a silent track (Reels need an audio stream).
+        fade = (f"afade=t=in:d=1.5,afade=t=out:st={max(T - 2.5, 0):.3f}:d=2.5")
+        norm = (f"apad,atrim=0:{T:.3f},loudnorm=I={float(o['loudness'])}:TP=-1.5:LRA=11,"
+                f"aresample={AUDIO_SR}")
+        music_in = f"aresample={AUDIO_SR},aformat=channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS"
+        voice_chain = (f"aresample={AUDIO_SR},aformat=channel_layouts=stereo,highpass=f=80,"
+                       f"equalizer=f=180:t=q:w=1:g=2,acompressor=threshold=-18dB:ratio=3:attack=5:release=150")
+        args, n_in = [], 0
+
+        def add(*a):
+            nonlocal n_in
+            args.extend(a)
+            n_in += 1
+            return n_in - 1
+
+        if voice_wav and music:
+            v, m = add("-i", voice_wav), add("-stream_loop", "-1", "-i", music)
+            fc = (f"[{v}:a]{voice_chain},asplit=2[v][key];"
+                  f"[{m}:a]{music_in},volume={float(o['music_volume'])},{fade}[mu];"
+                  f"[mu][key]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=500[duck];"
+                  f"[v][duck]amix=inputs=2:normalize=0:duration=longest,{norm}[a]")
+        elif voice_wav:
+            v = add("-i", voice_wav)
+            fc = f"[{v}:a]{voice_chain},{norm}[a]"
+        elif music:
+            m = add("-stream_loop", "-1", "-i", music)
+            fc = f"[{m}:a]{music_in},{fade},{norm}[a]"
         else:
-            fc = f"[0:a]{voice_chain},{norm}[a]"
-        inputs += ["-i", silent]
-        v_index = len(inputs) // 2 - 1
+            m = add("-f", "lavfi", "-i", f"anullsrc=r={AUDIO_SR}:cl=stereo")
+            fc = f"[{m}:a]atrim=0:{T:.3f}[a]"
+        vid = add("-i", silent)
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         subprocess.run(
-            [ff, "-y", "-loglevel", "error", *inputs, "-filter_complex", fc,
-             "-map", f"{v_index}:v", "-map", "[a]", "-c:v", "copy",
+            [ff, "-y", "-loglevel", "error", *args, "-filter_complex", fc,
+             "-map", f"{vid}:v", "-map", "[a]", "-c:v", "copy",
              "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ar", str(AUDIO_SR), "-ac", "2",
              "-t", f"{T:.3f}", "-movflags", "+faststart", out_path],
             check=True)
@@ -553,6 +586,20 @@ def render_quote_reel(quote: Dict, images: List[str], out_path: str, music: Opti
                    seed=seed if seed is not None else zlib.crc32(quote["text"].encode()) % 10_000)
 
 
+def render_text_reel(lines: List[str], images: List[str], out_path: str, music: Optional[str] = None,
+                     options: Optional[Dict] = None, seed: Optional[int] = None) -> Dict:
+    """
+    Renders a reel from new text already split into caption lines (no attribution card).
+    Lines are spread over the images in order; the last line holds a little longer (the tail).
+    """
+    lines = [ln.strip() for ln in lines if ln.strip()]
+    n = max(1, min(len(images), len(lines)))
+    per = len(lines) / n
+    segs = [{"img": min(int(i / per), n - 1), "text": ln, "say": ln} for i, ln in enumerate(lines)]
+    return _render(images[:n], segs, out_path, dict(options or {}), music=music,
+                   seed=seed if seed is not None else zlib.crc32(" ".join(lines).encode()) % 10_000)
+
+
 def build_reel(spec: Dict, out_path: str) -> Dict:
     """Hand-written YAML spec: one image per scene, own caption and spoken line (see reels/*.yaml)."""
     v = spec.get("voice", {})
@@ -562,7 +609,7 @@ def build_reel(spec: Dict, out_path: str) -> Dict:
         segs.append({"img": len(images) - 1, "text": sc["text"], "say": sc.get("say", sc["text"]),
                      "sub": sc.get("sub", ""), "zoom": sc.get("zoom"), "pause": sc.get("pause")})
     music = spec.get("music") or {}
-    opts = {"voice": v.get("name"), "voice_speed": v.get("speed"), "line_pause": v.get("pause"),
+    opts = {"narrate": bool(v), "voice": v.get("name"), "voice_speed": v.get("speed"), "line_pause": v.get("pause"),
             "tail": spec.get("tail_seconds"), "watermark": spec.get("watermark", ""),
             "music_volume": music.get("volume")}
     return _render(images, segs, out_path, opts,

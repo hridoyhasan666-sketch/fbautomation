@@ -41,9 +41,9 @@ class StoryPipeline:
             if fmt == "guess_quote":
                 from generate.quotes import generate_quote_post
                 return generate_quote_post(self.renderer)
-            if fmt == "quote_reel":
-                from generate.reels import generate_quote_reel
-                return generate_quote_reel()
+            if fmt == "quote_reel" or fmt.startswith("reel_"):
+                from generate.reels import generate_reel
+                return generate_reel("reflective" if fmt == "quote_reel" else fmt[len("reel_"):])
             pillar, topic = self.pick_topic()
             print(f"\n[Pipeline] Attempt {attempt}: format={fmt} pillar={pillar} topic='{topic}'")
             post = self._run(fmt, pillar, topic)

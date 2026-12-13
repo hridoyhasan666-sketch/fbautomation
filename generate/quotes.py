@@ -41,7 +41,8 @@ def used_quote_ids() -> List[str]:
     """Quote ids already posted or queued as cards or reels, most recent first (rejected ones can be reused)."""
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT topic FROM posts WHERE format IN ('guess_quote', 'quote_reel') AND status != 'rejected' "
+            "SELECT topic FROM posts WHERE (seed_id = 'quotes' OR format IN ('guess_quote', 'quote_reel')) "
+            "AND status != 'rejected' "
             "ORDER BY created_at DESC").fetchall()
     return [r["topic"] for r in rows]
 

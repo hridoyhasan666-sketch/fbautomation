@@ -1,13 +1,13 @@
 # Sincerely Yours — How the Project Works
 
-Sincerely Yours is an automated content engine for the Facebook Page of the same name. Every day it makes posts (now short quote reels), asks you to approve each one in Telegram, and schedules the approved ones on Facebook.
+Sincerely Yours is an automated content engine for the Facebook Page of the same name. Every day it makes short reels, asks you to approve each one in Telegram, and schedules the approved ones on Facebook.
 
 Everything runs on GitHub Actions, so no computer has to stay on. A free Cloudflare Worker makes the Telegram Approve / Reject buttons respond instantly, and a weekly job reads engagement and shifts the content mix toward what performs.
 
-The current content is quote reels: a public-domain quote read slowly by a calm offline voice, over one to three illustrations that match the quote's mood, with captions that change in step with the voice. Guess-the-quote photocards and the older written formats (then vs now, forgotten habits, short stories) can be switched back on in `config.yaml`.
+The current content is vibe reels: short on-screen text (no voice) over one to three no-face pictures and copyright-free music. Each reel has one of seven vibes, from Relatable & Chaotic Humor to Cozy & Calming, and the text, music, pictures and pace all match that vibe. Guess-the-quote photocards and the older written formats (then vs now, forgotten habits, short stories) can be switched back on in `config.yaml`.
 
 ```
-generate (02:00 UTC) → reel video → R2 storage → Telegram (you tap Approve)
+generate (02:00 UTC) → vibe reel → R2 storage → Telegram (you tap Approve)
    → Cloudflare Worker → GitHub approve.yml → Facebook scheduled post
    → weekly: metrics → learning → better format mix
 ```
@@ -20,11 +20,11 @@ generate (02:00 UTC) → reel video → R2 storage → Telegram (you tap Approve
 | --- | --- |
 | `main.py` | Command-line entry point: `generate`, `deliver`, `poll`, `apply`, `schedule`, `metrics`, `learn`, `health`, `test-post`, `bot` |
 | `config.yaml` | All settings: AI models, posting windows, enabled formats, topics, hashtags, quality rules |
-| `generate/` | Makes posts: quote reels (`reels.py`), quote picking (`quotes.py`), drafting, quality gates, AI judge, Gemini caller |
+| `generate/` | Makes posts: vibe reels (`reels.py`), quote picking (`quotes.py`), drafting, quality gates, AI judge, Gemini caller |
 | `personas/` | Your writer voice: core rules plus three pillar voices (anthropologist, time traveler, observer) |
 | `formats/`, `prompts/` | Briefs for each post format and the prompt templates for draft, judge and polish |
 | `render/` | Draws the card images (`card.py`) and renders the quote reels (`quote_reel.py`) |
-| `assets/` | Fonts, reel backgrounds sorted by mood (`backgrounds/<mood>/`) and optional music (`audio/`) |
+| `assets/` | Fonts, reel backgrounds sorted by mood (`backgrounds/<mood>/`, plus `GEMINI_PROMPTS.md`) and music sorted by vibe (`audio/<vibe>/`, with `SOURCES.md`) |
 | `storage/r2.py` | Uploads reel videos to Cloudflare R2 and makes temporary download links |
 | `bot/telegram_bot.py` | Sends posts to Telegram with Approve / Reject buttons and applies your taps |
 | `worker/` | Cloudflare Worker that receives Telegram button taps instantly and triggers GitHub |
@@ -40,20 +40,31 @@ generate (02:00 UTC) → reel video → R2 storage → Telegram (you tap Approve
 
 ## Step 1 – Content generation
 
-Each daily run creates 3 posts (`generation.daily_count`). For each post, `generate/pipeline.py` first picks a format, weighted by the learned engagement scores, from the formats listed in `generation.enabled_formats`. Right now only `quote_reel` is enabled.
+Each daily run creates 3 posts (`generation.daily_count`). For each post, `generate/pipeline.py` first picks a format, weighted by the learned engagement scores, from the formats listed in `generation.enabled_formats`. Right now the seven reel vibes are enabled (`reel_humor`, `reel_reflective`, `reel_satisfying`, `reel_empowering`, `reel_aspirational`, `reel_energetic`, `reel_cozy`). Each vibe is its own format, so the weekly learning (Step 5) shifts the mix toward the vibes people engage with.
 
-### Quote reels (current)
+### Vibe reels (current)
 
-These use no AI for text. `generate/reels.py` does the following:
+`generate/reels.py` makes one reel per vibe picked. The vibes are defined in `config.yaml → reel_vibes`:
 
-1. Picks a quote the same way the photocards do (below), so the same quote isn't used as both a card and a reel.
-2. Decides how many pictures to use from the quote's length: 1 for up to 15 words, 2 for up to 35, otherwise 3. Fewer pictures keep the reel calm.
-3. Picks pictures from the folders named in the quote's `mood:` list (for example `[morning, daylight]`) in `assets/backgrounds/`, taking those used least recently first. No picture may show a face.
-4. Splits the quote into short lines at natural pauses. Each line is both a caption and a spoken line, so the text on screen always matches the voice.
-5. Renders the reel (`render/quote_reel.py`): a slow voice (Kokoro, offline) with a long pause after each line, a slow push-in on each picture and a soft dissolve between them, film grain, glow particles and the "Sincerely Yours" watermark. It ends on the author's name and book. Quiet music is mixed in if `assets/audio/` holds any tracks.
-6. Uploads the MP4 to Cloudflare R2 and saves the post as `pending_approval` with the R2 key (`media_key`), the pictures used (`bg_assets`) and `media_type = reel`.
+| Vibe | Text | Music (`assets/audio/<vibe>/`) | Pictures | Pace |
+| --- | --- | --- | --- | --- |
+| Relatable & Chaotic Humor | everyday modern-life humor with a punchline | Joplin ragtime | daylight, morning, golden | quick |
+| Reflective & Honest | quiet honest truths, or a classic quote (half the time) | Debussy, Satie, Chopin | dusk, night, rain | slow |
+| Satisfying | small things clicking into place | Bach preludes | daylight, golden, morning | medium |
+| Empowering & Structured | short firm steps or rules | Grieg, Beethoven | morning, daylight | medium-quick |
+| Aspirational & Playful | hopeful, light, a little cheeky | Grieg, Mozart | morning, golden, daylight | medium |
+| Energetic & Curious | "wait, really?" then-and-now facts (general, never invented) | Mozart, Haydn | daylight, morning | quick |
+| Cozy & Calming | warm, soft comfort, or a classic quote (40%) | Satie, Schumann | golden, snow, rain | slowest |
 
-The caption is the attribution plus hashtags from `config.yaml → reels.hashtags`. Set `reels.reveal_author: false` to end on "— ?" and ask "Who wrote this?" instead.
+For each reel:
+
+1. **Text.** Gemini writes 2–5 short lines in your persona (`personas/core.md`) for the vibe, plus a short Facebook caption that ends with a question or a "tag someone" line. The text must pass the same style checks as other posts (no emojis, banned AI words, links or exact years) and must not echo recent reels. For Reflective and Cozy, some reels use a checked public-domain quote instead, ending on the author and book. If Gemini fails three times, the reel uses a calm classic quote instead: never filler.
+2. **Pictures.** 1 picture for short text, 2 for medium, 3 for long, from the vibe's mood folders in `assets/backgrounds/`, least recently used first. No picture shows a face.
+3. **Music.** A track from the vibe's folder, least recently used first. Every track is public domain or CC0 (`assets/audio/SOURCES.md`).
+4. **Render.** No voice. Each line appears as a handwritten caption and stays long enough to read at the vibe's pace; pictures push in slowly and dissolve into each other. The music is levelled to the same loudness for every reel.
+5. **Store.** The MP4 goes to Cloudflare R2 and the post is saved as `pending_approval` with `format = reel_<vibe>`. Telegram shows the vibe and the music track in the private "Details" line.
+
+**Caption and hashtags:** the caption line, then (for quotes) "— Author, Book (Year)", then up to 12 hashtags: broad reach tags (`#reels #fbreels #quotes #quoteoftheday`), the vibe's own tags (for example `#relatable #funny` or `#cozy #slowliving`), for quotes also book tags and `#Author #Book`, and `#SincerelyYours`. All of them are in `config.yaml` (`reels.caption` and `reel_vibes.<vibe>.hashtags`).
 
 ### Guess-the-quote posts (switched off)
 
@@ -88,7 +99,7 @@ Every post gets a 1080 × 1350 portrait card, drawn in code with Pillow by `rend
 - **Written-post card** (`render_card`): the same dark background with a gold format label, the post's card text, and a footer with the page name.
 - **Fonts:** Windows serif fonts locally, DejaVu or Liberation Serif on GitHub's Ubuntu runners.
 
-**Quote reels** (`render/quote_reel.py`, called through `render_quote_reel()`) are 1080 × 1920 MP4s that follow Facebook's Reels specs: H.264, yuv420p, a steady 30 fps, a keyframe every 2 seconds, AAC audio at 48 kHz, 3 to 90 seconds. Each takes about 1–3 minutes to render. Hand-written reels can still be made from a YAML file with `python -m render.quote_reel reels/<name>.yaml`. The voice model is not in git: locally, put `kokoro-v1.0.onnx` and `voices-v1.0.bin` in `models/kokoro/` (or set `KOKORO_DIR`); GitHub downloads them once and keeps them in its cache.
+**Reels** (`render/quote_reel.py`, through `render_text_reel()` for new text and `render_quote_reel()` for quotes) are 1080 × 1920 MP4s that follow Facebook's Reels specs: H.264, yuv420p, a steady 30 fps, a keyframe every 2 seconds, AAC audio at 48 kHz, 3 to 90 seconds. Each takes about 1–3 minutes to render. There is no voice; a voice can be switched back on with `reels.render.narrate: true` (it then needs the Kokoro model in `models/kokoro/` and the packages listed at the bottom of `requirements-reels.txt`). Hand-written reels can still be made from a YAML file with `python -m render.quote_reel reels/<name>.yaml`.
 
 `render/reel.py` is an older placeholder and is not used.
 
@@ -141,7 +152,7 @@ Every Sunday at 18:00 UTC, `learn.yml` measures how posts performed and adjusts 
 4. **Golden examples:** the top-performing posts are saved as examples that the AI judge compares new drafts against.
 5. **Report:** a short weekly summary is printed in the workflow log.
 
-While only `quote_reel` is enabled, the format weights have no effect, but the metrics are still collected.
+Each reel vibe is a separate format, so this step learns which vibes your audience engages with and makes more of them (each vibe always keeps at least 5%).
 
 ---
 
@@ -151,12 +162,12 @@ Four workflows in `.github/workflows/` run the whole system. They all share one 
 
 | Workflow | When | Runs | Purpose |
 | --- | --- | --- | --- |
-| `generate.yml` | Daily, 02:00 UTC (or by hand) | `generate`, then `deliver` | Renders 3 reels, uploads them to R2 and sends them to Telegram |
+| `generate.yml` | Daily, 02:00 UTC (or by hand) | `generate`, then `deliver` | Writes and renders 3 vibe reels, uploads them to R2 and sends them to Telegram |
 | `approve.yml` | Instantly, on each Telegram tap | `apply <action> <post id>` | Saves your decision and schedules approved posts |
 | `schedule.yml` | Every 10 minutes | `poll`, then `schedule` | Backup: reads taps and schedules anything still waiting |
 | `learn.yml` | Sundays, 18:00 UTC | `metrics`, then `learn` | Pulls engagement and reweights formats |
 
-Each run follows the same steps: check out `main`, install Python 3.11 and `requirements.txt`, run the command, then commit `data/` with a message ending in `[skip ci]` and push. `generate.yml` installs `requirements-reels.txt` instead (adds Kokoro, numpy, soundfile and a bundled ffmpeg) and restores the Kokoro voice model from the Actions cache. Videos are never committed: only their R2 key is in the database.
+Each run follows the same steps: check out `main`, install Python 3.11 and `requirements.txt`, run the command, then commit `data/` with a message ending in `[skip ci]` and push. `generate.yml` installs `requirements-reels.txt` instead (adds numpy and a bundled ffmpeg). Videos are never committed: only their R2 key is in the database.
 
 ---
 
@@ -166,9 +177,10 @@ Each run follows the same steps: check out `main`, install Python 3.11 and `requ
 
 | Setting | What it controls |
 | --- | --- |
-| `generation.enabled_formats` | Which formats are made. `["quote_reel"]` now; use `["guess_quote"]` for photocards, or remove it to bring back the written formats |
-| `reels.render` | Voice, voice speed (lower is slower), pauses between lines, music volume, watermark |
-| `reels.reveal_author` | End the reel on the author's name (`true`) or on "— ?" with a guessing caption (`false`) |
+| `generation.enabled_formats` | Which formats are made: the seven `reel_<vibe>` formats now. Remove a vibe to stop making it; use `["guess_quote"]` for photocards |
+| `reel_vibes` | For each vibe: what Gemini writes, picture moods, pace, hashtags and how often it uses a classic quote |
+| `reels.render` | Default caption timing, loudness and watermark (each vibe's `pace` overrides the timing) |
+| `reels.caption` | Reach and book hashtags, maximum number of hashtags |
 | `generation.daily_count` | Posts made per day (3) |
 | `meta.posts_per_day`, `daily_posting_windows_utc`, `min_gap_hours` | How many posts go out and when |
 | `meta.schedule_days_ahead` | How far ahead posts are scheduled (3 days) |
@@ -180,7 +192,7 @@ Each run follows the same steps: check out `main`, install Python 3.11 and `requ
 
 To add quotes, append them to `data/quotes.yaml` with a unique `id`, `text`, `author`, `book`, `year`, a `mood` list and optional `ask`.
 
-To add reel pictures, put vertical JPEGs with no faces in the matching `assets/backgrounds/<mood>/` folder (see the README there).
+To add reel pictures, put vertical JPEGs with no faces in the matching `assets/backgrounds/<mood>/` folder (see the README and `GEMINI_PROMPTS.md` there). To add music, put a public-domain or CC0 track in `assets/audio/<vibe>/` and list it in `assets/audio/SOURCES.md`.
 
 **Secrets** are never in the code. Locally they come from a `.env` file (see `.env.example`). On GitHub they are set in *Settings → Secrets and variables → Actions*:
 

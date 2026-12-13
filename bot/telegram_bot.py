@@ -52,7 +52,7 @@ class TelegramApprovalBot:
             except OSError:
                 pass
 
-        answer = (f"🔒 <b>Answer (only you see this):</b> {html.escape(post['source_line'])}\n"
+        answer = (f"🔒 <b>Details (only you see this):</b> {html.escape(post['source_line'])}\n"
                   if post.get("source_line") else "")
         text = (f"{html.escape(post.get('full_caption', ''))}\n\n{answer}"
                 f"<i>{html.escape(post['format'])} · {html.escape(post.get('pillar', ''))}</i>\n"
