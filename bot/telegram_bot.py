@@ -9,6 +9,7 @@ Only your TELEGRAM_ADMIN_CHAT_ID can press them.
 """
 
 import html
+import os
 import time
 import requests
 from typing import Optional, Dict, Any
@@ -37,15 +38,19 @@ class TelegramApprovalBot:
 
     def send_post_for_approval(self, post: Dict[str, Any]) -> bool:
         post_id = post["post_id"]
-        card = resolve_path(post.get("card_image_path") or "")
-        try:
-            with open(card, "rb") as photo:
-                self._api("sendPhoto",
-                          data={"chat_id": self.admin_chat_id,
-                                "caption": f"[{post['format']}] {post.get('topic') or ''}"[:1000]},
-                          files={"photo": photo})
-        except OSError:
-            pass
+        label = f"[{post['format']}] {post.get('topic') or ''}"[:1000]
+        if post.get("media_type") == "reel":
+            if not self._send_reel(post, label):
+                print(f"[Bot] Could not send the video for {post_id}; not delivering it yet.")
+                return False
+        else:
+            card = resolve_path(post.get("card_image_path") or "")
+            try:
+                with open(card, "rb") as photo:
+                    self._api("sendPhoto", data={"chat_id": self.admin_chat_id, "caption": label},
+                              files={"photo": photo})
+            except OSError:
+                pass
 
         answer = (f"🔒 <b>Answer (only you see this):</b> {html.escape(post['source_line'])}\n"
                   if post.get("source_line") else "")
@@ -68,6 +73,27 @@ class TelegramApprovalBot:
             return True
         print(f"[Bot] Delivery failed for {post_id}: {res}")
         return False
+
+    def _send_reel(self, post: Dict[str, Any], label: str) -> bool:
+        """Uploads the reel MP4 (bots may send up to 50 MB); falls back to an R2 link if the file isn't here."""
+        common = {"chat_id": self.admin_chat_id, "caption": label, "supports_streaming": "true",
+                  "width": "1080", "height": "1920"}
+        path = resolve_path(post.get("reel_video_path") or "")
+        if path and os.path.exists(path):
+            with open(path, "rb") as video:
+                res = requests.post(f"{self.base_url}/sendVideo", data=common, files={"video": video},
+                                    timeout=180).json()
+        elif post.get("media_key"):
+            from storage import r2
+            try:
+                res = self._api("sendVideo", data={**common, "video": r2.presigned_url(post["media_key"])})
+            except r2.R2LimitError as e:
+                res = {"ok": False, "description": str(e)}
+        else:
+            res = {"ok": False, "description": "no local file and no R2 key"}
+        if not res.get("ok"):
+            print(f"[Bot] sendVideo failed for {post['post_id']}: {res}")
+        return bool(res.get("ok"))
 
     def deliver_all_pending(self) -> int:
         if not self.is_configured():

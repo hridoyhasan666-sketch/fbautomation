@@ -49,12 +49,38 @@ class MetricsHarvester:
 
         return {"reach": 0, "reactions": 0, "comments": 0, "shares": 0}
 
+    def fetch_reel_metrics(self, video_id: str) -> Dict[str, int]:
+        """Reels are videos: counts come from the video node, reach and shares from video_insights."""
+        out = {"reach": 0, "reactions": 0, "comments": 0, "shares": 0}
+        if not self.access_token:
+            return out
+        try:
+            node = requests.get(f"{GRAPH_BASE_URL}/{video_id}", timeout=15, params={
+                "fields": "reactions.limit(0).summary(total_count),comments.limit(0).summary(total_count)",
+                "access_token": self.access_token}).json()
+            out["reactions"] = node.get("reactions", {}).get("summary", {}).get("total_count", 0)
+            out["comments"] = node.get("comments", {}).get("summary", {}).get("total_count", 0)
+
+            ins = requests.get(f"{GRAPH_BASE_URL}/{video_id}/video_insights", timeout=15,
+                               params={"access_token": self.access_token}).json()
+            if "error" in ins:
+                print(f"[Metrics] Reel insights for {video_id}: {ins['error'].get('message')}")
+            for m in ins.get("data", []):
+                value = (m.get("values") or [{}])[0].get("value", 0)
+                if m.get("name") == "post_impressions_unique" and isinstance(value, (int, float)):
+                    out["reach"] = int(value)
+                elif m.get("name") == "post_video_social_actions" and isinstance(value, dict):
+                    out["shares"] = int(value.get("SHARE", value.get("share", 0)) or 0)
+        except Exception as e:
+            print(f"[Metrics] Error pulling reel metrics for {video_id}: {e}")
+        return out
+
     def sync_all_published_posts(self) -> int:
         """Updates metrics for all scheduled or published posts."""
         with get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT post_id, fb_post_id FROM posts WHERE fb_post_id IS NOT NULL "
+                "SELECT post_id, fb_post_id, media_type FROM posts WHERE fb_post_id IS NOT NULL "
                 "AND fb_post_id NOT LIKE 'simulated%' "
                 "AND (scheduled_publish_time IS NULL OR scheduled_publish_time < strftime('%s','now'))"
             )
@@ -62,7 +88,10 @@ class MetricsHarvester:
 
         synced = 0
         for p in posts:
-            m = self.fetch_post_metrics(p["fb_post_id"])
+            if p["media_type"] == "reel":
+                m = self.fetch_reel_metrics(p["fb_post_id"])
+            else:
+                m = self.fetch_post_metrics(p["fb_post_id"])
             score = self.loop.calculate_post_score(m["reactions"], m["comments"], m["shares"], m["reach"])
             
             with get_connection() as conn:

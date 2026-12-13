@@ -1,0 +1,579 @@
+"""
+Quote Reel renderer: 1080x1920 vertical video for Facebook Reels.
+
+Look: one to three calm illustrations (no faces), each with a very slow push-in and a soft dissolve
+between them, film grain, dust specks, drifting glow particles, a handwritten caption that changes
+in step with the voice, the script watermark, and optional quiet music under a slow, calm voice.
+
+Two ways in:
+    render_quote_reel(quote, images, out_path)        # used by the daily pipeline (generate/reels.py)
+    python -m render.quote_reel reels/sample.yaml     # hand-written scenes, for manual tests
+
+Voice uses Kokoro (open-source, Apache-2.0, runs offline through kokoro-onnx). Model files are not in
+the repo: set KOKORO_DIR to a folder holding kokoro-v1.0.onnx and voices-v1.0.bin (default models/kokoro).
+
+Output follows Meta's Reels spec: H.264 High, yuv420p, progressive, constant 30 fps, a keyframe every
+2 seconds (closed GOP), AAC-LC stereo at 48 kHz, +faststart, 3 to 90 seconds.
+"""
+
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zlib
+from typing import Dict, List, Optional
+
+import numpy as np
+import yaml
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FONT_DIR = os.path.join(BASE_DIR, "assets", "fonts")
+CAPTION_FONT = os.path.join(FONT_DIR, "GochiHand-Regular.ttf")
+WATERMARK_FONT = os.path.join(FONT_DIR, "DancingScript.ttf")
+
+W, H, FPS = 1080, 1920, 30
+VOICE_SR = 24000
+AUDIO_SR = 48000
+MIN_SECONDS, MAX_SECONDS = 3.0, 90.0
+
+# Slow by default: the user wants the voice never to sound rushed.
+DEFAULTS = {
+    "voice": "am_michael",
+    "voice_speed": 0.8,        # Kokoro speed (1.0 = normal)
+    "line_pause": 0.9,         # silence after a line that ends mid-sentence
+    "sentence_pause": 1.4,     # silence after a line that ends a sentence
+    "lead_in": 0.8,            # quiet image before the first word
+    "tail": 2.2,               # hold on the last line after the voice ends
+    "min_line_seconds": 2.6,
+    "max_words_per_line": 7,
+    "zoom": 1.06,              # push-in over the whole time an image is on screen
+    "dissolve": 0.9,           # seconds of crossfade between images
+    "music_volume": 0.18,
+    "watermark": "Sincerely Yours",
+}
+
+
+def ffmpeg_exe() -> str:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:
+        exe = shutil.which("ffmpeg")
+        if not exe:
+            raise RuntimeError("ffmpeg not found (install it or `pip install imageio-ffmpeg`).")
+        return exe
+
+
+# ---------------------------------------------------------------- text → lines
+
+def split_quote(text: str, max_words: int = 7, min_words: int = 3) -> List[str]:
+    """Breaks a quote into short spoken/caption lines, at punctuation first, then evenly by words."""
+    text = re.sub(r"\s+", " ", text.strip())
+    clauses = [c for c in re.split(r"(?<=[,;:.!?—])\s+", text) if c]
+    lines: List[str] = []
+    for c in clauses:
+        words = c.split()
+        if len(words) <= max_words:
+            lines.append(c)
+        else:
+            lines += _natural_breaks(words, max_words)
+    merged: List[str] = []
+    for ln in lines:
+        if merged:
+            a, b = len(merged[-1].split()), len(ln.split())
+            if (a < min_words or b < min_words) and a + b <= max_words + 2:
+                merged[-1] = f"{merged[-1]} {ln}"
+                continue
+        merged.append(ln)
+    return merged
+
+
+_WEAK_END = {"a", "an", "the", "of", "to", "for", "in", "on", "at", "by", "with", "from", "and", "or", "but",
+             "my", "your", "his", "her", "our", "their", "its", "is", "are", "was", "were", "be", "that", "as",
+             "i", "we", "you", "he", "she", "they", "it", "not", "no", "so", "if", "than"}
+_GOOD_START = {"and", "but", "or", "because", "that", "which", "who", "when", "while", "for", "if", "than",
+               "to", "of", "with", "without", "as", "so", "until", "before", "after", "where"}
+_BAD_START = {"is", "are", "was", "were", "be", "been", "being", "not", "it", "them", "me", "him", "us",
+              "one", "own"}
+
+
+def _natural_breaks(words: List[str], max_words: int) -> List[str]:
+    """Splits one long clause into even lines that end on strong words and start on joining words."""
+    n = len(words)
+    k = math.ceil(n / max_words)
+    target = n / k
+
+    def cost(i: int, j: int) -> float:          # line = words[i:j]
+        size = j - i
+        if size < 2 or size > max_words + 1:
+            return float("inf")
+        c = 0.5 * (size - target) ** 2
+        if j < n:
+            if words[j - 1].lower().strip(",;:") in _WEAK_END:
+                c += 8
+            nxt = words[j].lower()
+            if nxt in _GOOD_START:
+                c -= 3
+            elif nxt in _BAD_START:
+                c += 6
+        return c
+
+    best = {0: (0.0, [])}
+    for _ in range(k):
+        nxt = {}
+        for i, (c0, cuts) in best.items():
+            for j in range(i + 2, min(n, i + max_words + 1) + 1):
+                c = c0 + cost(i, j)
+                if c < nxt.get(j, (float("inf"),))[0]:
+                    nxt[j] = (c, cuts + [j])
+        best = nxt
+    if n not in best or best[n][0] == float("inf"):
+        size = math.ceil(n / k)
+        return [" ".join(words[i:i + size]) for i in range(0, n, size)]
+    out, prev = [], 0
+    for j in best[n][1]:
+        out.append(" ".join(words[prev:j]))
+        prev = j
+    return out
+
+
+def images_for_length(words: int, max_images: int = 3) -> int:
+    """Few images keep it calm: short quotes stay on one picture."""
+    n = 1 if words <= 15 else 2 if words <= 35 else 3
+    return max(1, min(n, max_images))
+
+
+# ---------------------------------------------------------------- voice
+
+_KOKORO = None
+
+
+def _kokoro():
+    global _KOKORO
+    if _KOKORO is None:
+        from kokoro_onnx import Kokoro
+        kdir = os.environ.get("KOKORO_DIR", os.path.join(BASE_DIR, "models", "kokoro"))
+        _KOKORO = Kokoro(os.path.join(kdir, "kokoro-v1.0.onnx"), os.path.join(kdir, "voices-v1.0.bin"))
+    return _KOKORO
+
+
+def synth_lines(lines: List[str], voice: str, speed: float) -> List[np.ndarray]:
+    lang = "en-gb" if voice.startswith("b") else "en-us"
+    out = []
+    for line in lines:
+        if not line.strip():
+            out.append(np.zeros(0, dtype=np.float32))
+            continue
+        audio, sr = _kokoro().create(line, voice=voice, speed=speed, lang=lang)
+        assert sr == VOICE_SR
+        out.append(trim_silence(np.asarray(audio, dtype=np.float32)))
+    return out
+
+
+def trim_silence(a: np.ndarray, thresh: float = 0.01) -> np.ndarray:
+    idx = np.where(np.abs(a) > thresh)[0]
+    if len(idx) == 0:
+        return a
+    pad = int(0.05 * VOICE_SR)
+    return a[max(0, idx[0] - pad): idx[-1] + pad]
+
+
+# ---------------------------------------------------------------- visual helpers
+
+def load_cover(path: str, overscan: float = 1.10, grade: Optional[Dict] = None) -> Image.Image:
+    """Image resized to cover the frame with room for a slow push-in, lightly graded."""
+    im = Image.open(path).convert("RGB")
+    g = grade or {}
+    im = ImageEnhance.Brightness(im).enhance(g.get("brightness", 1.18))
+    im = ImageEnhance.Color(im).enhance(g.get("saturation", 1.18))
+    im = ImageEnhance.Contrast(im).enhance(g.get("contrast", 1.06))
+    tw, th = int(W * overscan), int(H * overscan)
+    scale = max(tw / im.width, th / im.height)
+    im = im.resize((int(im.width * scale + 0.5), int(im.height * scale + 0.5)), Image.LANCZOS)
+    left, top = (im.width - tw) // 2, (im.height - th) // 2
+    return im.crop((left, top, left + tw, top + th))
+
+
+def frame_at(src: Image.Image, progress: float, zoom_to: float) -> np.ndarray:
+    """Crop that slowly zooms from the full overscan image toward its centre (eased)."""
+    p = 0.5 - 0.5 * math.cos(math.pi * progress)
+    z = 1.0 + (zoom_to - 1.0) * p
+    cw, ch = src.width / z, src.height / z
+    cx, cy = src.width / 2, src.height / 2
+    box = (cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)
+    return np.asarray(src.resize((W, H), Image.BILINEAR, box=box), dtype=np.float32)
+
+
+def make_vignette() -> np.ndarray:
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    d = np.sqrt(((x - W / 2) / (W / 2)) ** 2 + ((y - H / 2) / (H / 2)) ** 2)
+    return np.clip(1.0 - 0.22 * np.clip(d - 0.6, 0, None) ** 1.5, 0.55, 1.0)[..., None]
+
+
+def make_grain(rng: np.random.Generator, n: int = 8, strength: float = 14.0) -> List[np.ndarray]:
+    """Coarse film grain: noise at half resolution, scaled up."""
+    out = []
+    for _ in range(n):
+        g = rng.normal(0, strength, (H // 2, W // 2)).astype(np.float32)
+        g = np.repeat(np.repeat(g, 2, axis=0), 2, axis=1)
+        out.append(g[..., None])
+    return out
+
+
+def glow_sprite(radius: int, color=(214, 230, 140)) -> np.ndarray:
+    y, x = np.mgrid[-radius:radius + 1, -radius:radius + 1].astype(np.float32)
+    d = np.sqrt(x * x + y * y) / radius
+    a = np.clip(1 - d, 0, 1) ** 2.2
+    return a[..., None] * np.array(color, dtype=np.float32)[None, None, :]
+
+
+class Particles:
+    """Small glowing dots drifting slowly upward with a gentle sway."""
+
+    def __init__(self, rng: np.random.Generator, n: int = 12):
+        self.rng = rng
+        self.x = rng.uniform(0, W, n)
+        self.y = rng.uniform(0, H, n)
+        self.vy = rng.uniform(-22, -8, n)          # px per second
+        self.phase = rng.uniform(0, 2 * np.pi, n)
+        self.size = rng.integers(7, 15, n)
+        self.sprites = {int(s): glow_sprite(int(s)) for s in set(self.size.tolist())}
+
+    def draw(self, frame: np.ndarray, t: float, dt: float):
+        self.y += self.vy * dt
+        wrap = self.y < -20
+        self.y[wrap] = H + 20
+        self.x[wrap] = self.rng.uniform(0, W, wrap.sum())
+        for i in range(len(self.x)):
+            r = int(self.size[i])
+            px = int(self.x[i] + 18 * np.sin(t * 0.5 + self.phase[i]))
+            py = int(self.y[i])
+            flicker = 0.45 + 0.35 * np.sin(t * 1.4 + self.phase[i] * 3)
+            x0, y0, x1, y1 = px - r, py - r, px + r + 1, py + r + 1
+            if x0 < 0 or y0 < 0 or x1 > W or y1 > H:
+                continue
+            frame[y0:y1, x0:x1] += self.sprites[r] * flicker
+
+
+class Dust:
+    """Occasional dark specks and hairs, like an old print, changing every few frames.
+    Each speck is drawn on a small patch, so it costs almost nothing per frame."""
+
+    PATCH = 72
+
+    def __init__(self, rng: np.random.Generator):
+        self.rng = rng
+        self.patches: List = []
+        self.frames_left = 0
+
+    def _speck(self) -> np.ndarray:
+        P = self.PATCH
+        im = Image.new("L", (P, P), 0)
+        d = ImageDraw.Draw(im)
+        c = P / 2
+        if self.rng.random() < 0.7:
+            r = self.rng.uniform(2, 6)
+            d.ellipse([c - r, c - r * 0.7, c + r, c + r * 0.7], fill=150)
+        else:
+            pts = [(c + self.rng.uniform(-30, 30), c + self.rng.uniform(-30, 30)) for _ in range(3)]
+            d.line([(c, c)] + pts, fill=110, width=2)
+        return 1 - 0.75 * np.asarray(im.filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32)[..., None] / 255
+
+    def draw(self, frame: np.ndarray):
+        if self.frames_left <= 0:
+            self.frames_left = int(self.rng.integers(3, 9))
+            self.patches = []
+            if self.rng.random() < 0.55:
+                P = self.PATCH
+                for _ in range(int(self.rng.integers(1, 4))):
+                    x, y = int(self.rng.uniform(0, W - P)), int(self.rng.uniform(0, H - P))
+                    self.patches.append((y, x, self._speck()))
+        self.frames_left -= 1
+        for y, x, patch in self.patches:
+            frame[y:y + self.PATCH, x:x + self.PATCH] *= patch
+
+
+class Overlay:
+    """An RGBA layer blended only inside its visible box (captions and watermark are small)."""
+
+    def __init__(self, im: Image.Image):
+        box = im.getchannel("A").getbbox()
+        self.box = box
+        if box:
+            x0, y0, x1, y1 = box
+            a = np.asarray(im.crop(box), dtype=np.float32)
+            self.rgb, self.alpha = a[..., :3], a[..., 3:] / 255
+
+    def blend(self, frame: np.ndarray, strength: float = 1.0):
+        if not self.box or strength <= 0:
+            return
+        x0, y0, x1, y1 = self.box
+        region = frame[y0:y1, x0:x1]
+        region += (self.rgb - region) * (self.alpha * strength)
+
+
+def balanced_lines(text: str, font, max_width: int, d: ImageDraw.ImageDraw) -> List[str]:
+    """Fewest lines that fit, with the words spread evenly (no lonely last word)."""
+    words = text.split()
+    for n in range(1, len(words) + 1):
+        best = None
+
+        def split(ws, k):
+            if k == 1:
+                yield [" ".join(ws)]
+                return
+            for i in range(1, len(ws) - k + 2):
+                for rest in split(ws[i:], k - 1):
+                    yield [" ".join(ws[:i])] + rest
+
+        for cand in split(words, n):
+            widest = max(d.textlength(c, font=font) for c in cand)
+            if widest <= max_width and (best is None or widest < best[0]):
+                best = (widest, cand)
+        if best:
+            return best[1]
+    return words
+
+
+def text_layer(text: str, font_size: int = 54, max_width: int = 860, center_y: float = 0.5,
+               sub: str = "") -> Image.Image:
+    """RGBA layer: caption (with soft shadow) and an optional small attribution line."""
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    font = ImageFont.truetype(CAPTION_FONT, font_size)
+    lines = balanced_lines(text.upper(), font, max_width, d) if text else []
+    lh = int(font_size * 1.15)
+    y0 = int(H * center_y - len(lines) * lh / 2)
+
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    for i, ln in enumerate(lines):
+        x = (W - d.textlength(ln, font=font)) / 2
+        sd.text((x + 2, y0 + i * lh + 3), ln, font=font, fill=(0, 0, 0, 200))
+        d.text((x, y0 + i * lh), ln, font=font, fill=(250, 248, 242, 255))
+    if sub:
+        sf = ImageFont.truetype(CAPTION_FONT, int(font_size * 0.62))
+        x = (W - d.textlength(sub.upper(), font=sf)) / 2
+        y = y0 + len(lines) * lh + 26
+        sd.text((x + 2, y + 2), sub.upper(), font=sf, fill=(0, 0, 0, 200))
+        d.text((x, y), sub.upper(), font=sf, fill=(225, 205, 160, 235))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(4))
+    return Image.alpha_composite(shadow, layer)
+
+
+def watermark_layer(text: str) -> Image.Image:
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    if not text:
+        return layer
+    d = ImageDraw.Draw(layer)
+    wf = ImageFont.truetype(WATERMARK_FONT, 40)
+    x = (W - d.textlength(text, font=wf)) / 2
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).text((x + 2, int(H * 0.815) + 2), text, font=wf, fill=(0, 0, 0, 160))
+    d.text((x, int(H * 0.815)), text, font=wf, fill=(245, 242, 235, 215))
+    return Image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4)), layer)
+
+
+# ---------------------------------------------------------------- core render
+
+def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
+            music: Optional[str] = None, seed: int = 7, grade: Optional[Dict] = None) -> Dict:
+    """
+    images:   image paths.
+    segments: [{"img": index into images, "text": caption, "say": spoken line ("" = silent), "sub": ""}]
+    Each segment's caption is on screen exactly while its line is spoken (plus a calm pause).
+    """
+    o = {**DEFAULTS, **{k: v for k, v in opts.items() if v is not None}}
+    ff = ffmpeg_exe()
+    rng = np.random.default_rng(seed)
+
+    voices = synth_lines([s.get("say", "") for s in segments], o["voice"], float(o["voice_speed"]))
+
+    # Timing follows the voice: line, then a pause (longer at the end of a sentence).
+    durations, voice_at = [], []
+    for i, (seg, a) in enumerate(zip(segments, voices)):
+        lead = float(o["lead_in"]) if i == 0 else 0.25
+        spoken = len(a) / VOICE_SR
+        if i == len(segments) - 1:
+            after = float(o["tail"])
+        elif seg.get("pause") is not None:
+            after = float(seg["pause"])
+        else:
+            ends_sentence = re.search(r"[.!?…]['\"”’]?$", seg.get("say", "").strip()) is not None
+            after = float(o["sentence_pause"] if ends_sentence else o["line_pause"])
+        durations.append(max(lead + spoken + after, float(o["min_line_seconds"])))
+        voice_at.append(lead)
+    total = sum(durations)
+    if total > MAX_SECONDS:
+        raise ValueError(f"Reel would be {total:.1f}s; Facebook Reels allow at most {MAX_SECONDS:.0f}s.")
+    if total < MIN_SECONDS:
+        durations[-1] += MIN_SECONDS - total
+        total = MIN_SECONDS
+
+    frame_counts = [int(round(d * FPS)) for d in durations]
+    n_frames = sum(frame_counts)
+    T = n_frames / FPS
+
+    voice_track = np.zeros(int((T + 0.5) * VOICE_SR), dtype=np.float32)
+    t = 0.0
+    for i, a in enumerate(voices):
+        start = int((t + voice_at[i]) * VOICE_SR)
+        voice_track[start:start + len(a)] += a
+        t += frame_counts[i] / FPS
+    peak = np.abs(voice_track).max() or 1.0
+    voice_track *= 0.85 / peak
+
+    tmp = tempfile.mkdtemp(prefix="reel_")
+    try:
+        import soundfile as sf
+        voice_wav = os.path.join(tmp, "voice.wav")
+        sf.write(voice_wav, voice_track, VOICE_SR)
+
+        # Frames for each image: from its first segment to its last.
+        img_frames: Dict[int, int] = {}
+        for seg, n in zip(segments, frame_counts):
+            img_frames[seg["img"]] = img_frames.get(seg["img"], 0) + n
+
+        vignette = make_vignette()
+        grains = make_grain(rng)
+        particles, dust = Particles(rng), Dust(rng)
+        watermark = Overlay(watermark_layer(o["watermark"]))
+        silent = os.path.join(tmp, "video.mp4")
+        proc = subprocess.Popen(
+            [ff, "-y", "-loglevel", "error",
+             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+             "-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-level", "4.1",
+             "-crf", "22", "-maxrate", "5M", "-bufsize", "10M",
+             "-r", str(FPS), "-g", str(FPS * 2), "-keyint_min", str(FPS * 2), "-sc_threshold", "0",
+             "-flags", "+cgop", "-pix_fmt", "yuv420p", silent],
+            stdin=subprocess.PIPE)
+
+        frame_no, cur_img, img_pos, src = 0, None, 0, None
+        prev_last: Optional[np.ndarray] = None
+        dissolve_n = int(float(o["dissolve"]) * FPS)
+        fade_in, fade_out = int(0.6 * FPS), int(0.45 * FPS)
+        for si, (seg, n) in enumerate(zip(segments, frame_counts)):
+            if seg["img"] != cur_img:
+                cur_img, img_pos = seg["img"], 0
+                src = load_cover(images[cur_img], grade=grade)
+            caption = Overlay(text_layer(seg.get("text", ""), sub=seg.get("sub", "")))
+            last_seg = si == len(segments) - 1
+            img_total = img_frames[cur_img]
+            for f in range(n):
+                tt = frame_no / FPS
+                img = frame_at(src, img_pos / max(img_total - 1, 1), float(seg.get("zoom") or o["zoom"]))
+                img *= vignette
+                if prev_last is not None and img_pos < dissolve_n:
+                    k = img_pos / dissolve_n
+                    img *= k
+                    img += prev_last * (1 - k)
+                if img_pos == img_total - 1:
+                    prev_last = img.copy()
+                dust.draw(img)
+                particles.draw(img, tt, 1 / FPS)
+                img += grains[int(rng.integers(len(grains)))]
+                # Caption eases in as the line starts and out before the next one.
+                a = min(1.0, f / fade_in)
+                if not last_seg:
+                    a = min(a, (n - 1 - f) / fade_out)
+                caption.blend(img, a)
+                watermark.blend(img)
+                np.clip(img, 0, 255, out=img)
+                proc.stdin.write(img.astype(np.uint8).tobytes())
+                frame_no += 1
+                img_pos += 1
+        proc.stdin.close()
+        if proc.wait() != 0:
+            raise RuntimeError("ffmpeg failed while encoding frames")
+
+        # Audio: light room echo on the voice, optional quiet music, loudness-normalised, AAC-LC 48 kHz.
+        voice_chain = f"aresample={AUDIO_SR},aecho=0.8:0.6:70:0.18"
+        norm = f"apad,atrim=0:{T:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample={AUDIO_SR}"
+        inputs = ["-i", voice_wav]
+        if music:
+            vol = float(o["music_volume"])
+            fc = (f"[0:a]{voice_chain}[v];"
+                  f"[1:a]aresample={AUDIO_SR},atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={vol},"
+                  f"afade=t=in:d=1.5,afade=t=out:st={max(T - 2.5, 0):.3f}:d=2.5[m];"
+                  f"[v][m]amix=inputs=2:normalize=0:duration=longest,{norm}[a]")
+            inputs += ["-stream_loop", "-1", "-i", music]
+        else:
+            fc = f"[0:a]{voice_chain},{norm}[a]"
+        inputs += ["-i", silent]
+        v_index = len(inputs) // 2 - 1
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        subprocess.run(
+            [ff, "-y", "-loglevel", "error", *inputs, "-filter_complex", fc,
+             "-map", f"{v_index}:v", "-map", "[a]", "-c:v", "copy",
+             "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ar", str(AUDIO_SR), "-ac", "2",
+             "-t", f"{T:.3f}", "-movflags", "+faststart", out_path],
+            check=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    size_mb = os.path.getsize(out_path) / 1e6
+    print(f"[Reel] {out_path}  ({T:.1f}s, {len(set(s['img'] for s in segments))} images, "
+          f"{len(segments)} lines, {size_mb:.1f} MB)")
+    return {"path": out_path, "seconds": round(T, 2), "width": W, "height": H, "size_mb": round(size_mb, 1),
+            "images": len(set(s["img"] for s in segments))}
+
+
+# ---------------------------------------------------------------- public API
+
+def plan_segments(quote: Dict, n_images: int, reveal: bool = True, max_words: int = 7) -> List[Dict]:
+    """Quote → caption/voice lines, spread over n_images in order. Ends with the attribution if reveal."""
+    lines = split_quote(quote["text"], max_words=max_words)
+    n_images = max(1, min(n_images, len(lines)))
+    per = len(lines) / n_images
+    segs = [{"img": min(int(i / per), n_images - 1), "text": ln, "say": ln} for i, ln in enumerate(lines)]
+    if reveal:
+        segs[-1]["pause"] = 1.6
+        segs.append({"img": n_images - 1, "text": f"— {quote['author']}", "sub": quote.get("book", ""),
+                     "say": f"{quote['author']}."})
+    else:
+        segs.append({"img": n_images - 1, "text": "— ?", "say": ""})
+    return segs
+
+
+def render_quote_reel(quote: Dict, images: List[str], out_path: str, music: Optional[str] = None,
+                      reveal: bool = True, options: Optional[Dict] = None, seed: Optional[int] = None) -> Dict:
+    """
+    Renders one quote reel. `quote` needs text and author (book optional). `images` are the backgrounds
+    to use in order; pass as many as images_for_length() asks for. Returns path, seconds and size.
+    """
+    opts = dict(options or {})
+    segs = plan_segments(quote, len(images), reveal=reveal,
+                         max_words=int(opts.get("max_words_per_line") or DEFAULTS["max_words_per_line"]))
+    used = sorted(set(s["img"] for s in segs))
+    return _render([images[i] for i in used], segs, out_path, opts, music=music,
+                   seed=seed if seed is not None else zlib.crc32(quote["text"].encode()) % 10_000)
+
+
+def build_reel(spec: Dict, out_path: str) -> Dict:
+    """Hand-written YAML spec: one image per scene, own caption and spoken line (see reels/*.yaml)."""
+    v = spec.get("voice", {})
+    images, segs = [], []
+    for sc in spec["scenes"]:
+        images.append(os.path.join(BASE_DIR, sc["image"]))
+        segs.append({"img": len(images) - 1, "text": sc["text"], "say": sc.get("say", sc["text"]),
+                     "sub": sc.get("sub", ""), "zoom": sc.get("zoom"), "pause": sc.get("pause")})
+    music = spec.get("music") or {}
+    opts = {"voice": v.get("name"), "voice_speed": v.get("speed"), "line_pause": v.get("pause"),
+            "tail": spec.get("tail_seconds"), "watermark": spec.get("watermark", ""),
+            "music_volume": music.get("volume")}
+    return _render(images, segs, out_path, opts,
+                   music=os.path.join(BASE_DIR, music["file"]) if music.get("file") else None,
+                   seed=spec.get("seed", 7), grade=spec.get("grade"))
+
+
+if __name__ == "__main__":
+    spec_path = sys.argv[1]
+    with open(spec_path, encoding="utf-8") as f:
+        spec = yaml.safe_load(f)
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(
+        BASE_DIR, "data", "rendered_reels", os.path.splitext(os.path.basename(spec_path))[0] + ".mp4")
+    build_reel(spec, out)

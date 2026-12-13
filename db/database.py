@@ -132,6 +132,14 @@ def _ensure_tables_exist(conn: sqlite3.Connection):
     cols = {r[1] for r in cursor.execute("PRAGMA table_info(posts)").fetchall()}
     if "topic" not in cols:
         cursor.execute("ALTER TABLE posts ADD COLUMN topic TEXT")
+    # Reels: media_type is 'card' or 'reel'; media_key is the R2 object key of the video;
+    # bg_assets lists the background files used (comma-separated) so they rotate.
+    if "media_type" not in cols:
+        cursor.execute("ALTER TABLE posts ADD COLUMN media_type TEXT DEFAULT 'card'")
+    if "media_key" not in cols:
+        cursor.execute("ALTER TABLE posts ADD COLUMN media_key TEXT")
+    if "bg_assets" not in cols:
+        cursor.execute("ALTER TABLE posts ADD COLUMN bg_assets TEXT")
 
     conn.commit()
 
@@ -222,8 +230,9 @@ def save_post(post_data: Dict[str, Any], db_path: str = DEFAULT_DB_PATH):
         INSERT OR REPLACE INTO posts (
             post_id, seed_id, candidate_id, format, pillar, selected_hook,
             body, source_line, full_caption, card_image_path, reel_video_path,
-            status, telegram_message_id, scheduled_publish_time, fb_post_id, topic
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, telegram_message_id, scheduled_publish_time, fb_post_id, topic,
+            media_type, media_key, bg_assets
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             post_data["post_id"],
             post_data["seed_id"],
@@ -240,7 +249,10 @@ def save_post(post_data: Dict[str, Any], db_path: str = DEFAULT_DB_PATH):
             post_data.get("telegram_message_id"),
             post_data.get("scheduled_publish_time"),
             post_data.get("fb_post_id"),
-            post_data.get("topic")
+            post_data.get("topic"),
+            post_data.get("media_type", "card"),
+            post_data.get("media_key"),
+            post_data.get("bg_assets"),
         ))
         conn.commit()
 

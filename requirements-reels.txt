@@ -1,0 +1,6 @@
+# Extra packages for rendering quote reels (only generate.yml installs these).
+-r requirements.txt
+numpy>=1.26
+soundfile>=0.12
+kokoro-onnx>=0.4
+imageio-ffmpeg>=0.5

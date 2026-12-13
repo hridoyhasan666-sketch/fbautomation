@@ -1,7 +1,8 @@
 """
 Meta Facebook Graph API Publisher and Scheduler.
 
-Schedules approved posts with published=false + scheduled_publish_time.
+Schedules approved posts: photo cards with published=false + scheduled_publish_time,
+reels through the /video_reels upload with video_state=SCHEDULED.
 Rules:
 - At most `posts_per_day` posts per UTC day, at most one per posting window.
 - Each post gets a random minute inside its window, and at least `min_gap_hours` from any other post.
@@ -9,6 +10,7 @@ Rules:
   so repeated runs (every 2h on GitHub Actions) never stack posts on the same time.
 """
 
+import os
 import random
 import requests
 from datetime import datetime, timedelta, timezone
@@ -93,10 +95,68 @@ class MetaPublisher:
         print(f"[Meta] Test post result: {data}")
         return {"success": "id" in data, "result": data}
 
+    def schedule_reel(self, post: Dict[str, Any], ts: int) -> Optional[str]:
+        """
+        Facebook Reels publishing: start a session on /{page}/video_reels, send the MP4 to
+        rupload.facebook.com (by R2 link when stored there, else raw bytes), then finish with
+        video_state=SCHEDULED. Returns the video id, which is also what metrics read later.
+        """
+        reels_url = f"{GRAPH_BASE_URL}/{self.page_id}/video_reels"
+        try:
+            start = requests.post(reels_url, data={"upload_phase": "start", "access_token": self.access_token},
+                                  timeout=30).json()
+            video_id, upload_url = start.get("video_id"), start.get("upload_url")
+            if not video_id or not upload_url:
+                print(f"[Meta] Reel upload could not start for {post['post_id']}: {start}")
+                return None
+
+            headers = {"Authorization": f"OAuth {self.access_token}"}
+            local = resolve_path(post.get("reel_video_path") or "")
+            if post.get("media_key"):
+                from storage import r2
+                try:
+                    link = r2.presigned_url(post["media_key"])
+                except r2.R2LimitError as e:
+                    print(f"[Meta] {e} Reel {post['post_id']} waits until next month's budget.")
+                    from bot.telegram_bot import TelegramApprovalBot
+                    TelegramApprovalBot().notify(f"⚠️ {post['post_id']} not scheduled: {e}")
+                    return None
+                up = requests.post(upload_url, headers={**headers, "file_url": link},
+                                   timeout=300)
+            elif local and os.path.exists(local):
+                with open(local, "rb") as f:
+                    up = requests.post(upload_url, data=f, timeout=600, headers={
+                        **headers, "offset": "0", "file_size": str(os.path.getsize(local)),
+                        "Content-Type": "application/octet-stream"})
+            else:
+                print(f"[Meta] Reel video for {post['post_id']} is neither in R2 nor on disk.")
+                return None
+            if up.status_code != 200 or not up.json().get("success"):
+                print(f"[Meta] Reel upload failed for {post['post_id']}: {up.status_code} {up.text[:300]}")
+                return None
+
+            finish = requests.post(reels_url, data={
+                "upload_phase": "finish", "video_id": video_id, "video_state": "SCHEDULED",
+                "scheduled_publish_time": str(ts), "description": post.get("full_caption", ""),
+                "access_token": self.access_token}, timeout=60).json()
+        except Exception as e:
+            print(f"[Meta] Network error scheduling reel {post['post_id']}: {e}")
+            return None
+
+        if not finish.get("success"):
+            print(f"[Meta] Facebook rejected reel {post['post_id']}: {finish}")
+            return None
+        when = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        print(f"[Meta] Scheduled reel {post['post_id']} for {when} (video ID {video_id})")
+        update_post_status(post["post_id"], "scheduled", fb_post_id=video_id, scheduled_publish_time=ts)
+        return video_id
+
     def schedule_post(self, post: Dict[str, Any], ts: int) -> Optional[str]:
         if not self.is_configured():
             print("[Meta] Missing credentials; not scheduling.")
             return None
+        if post.get("media_type") == "reel":
+            return self.schedule_reel(post, ts)
 
         caption = post.get("full_caption", "")
         card = resolve_path(post.get("card_image_path") or "")
