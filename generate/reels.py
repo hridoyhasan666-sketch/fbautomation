@@ -1,7 +1,7 @@
 """
 Reels by vibe. Each reel has one vibe (config.yaml -> reel_vibes), and everything follows it:
-  - text: new lines written by Gemini in the writer persona for that vibe, or (calm vibes only,
-    `quote_share` of the time) a checked public-domain quote from data/quotes.yaml;
+  - text: new lines written by Gemini in the writer persona for that vibe, or (`quote_share` of the
+    time) a checked public-domain quote from data/quotes.yaml tagged with that vibe;
   - music: a copyright-free track from assets/audio/<vibe>/;
   - pictures: 1-3 no-face backgrounds from the vibe's mood folders, least recently used first;
   - pace: how long captions stay, how fast pictures zoom and dissolve.
@@ -28,8 +28,6 @@ REEL_CFG = CONFIG.get("reels", {})
 VIBES: Dict[str, Dict] = CONFIG.get("reel_vibes", {})
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
 AUDIO_EXT = (".mp3", ".wav", ".m4a", ".ogg")
-# Quote moods that suit each calm vibe.
-QUOTE_MOODS = {"reflective": {"dusk", "night", "rain"}, "cozy": {"golden", "snow", "morning", "daylight", "rain"}}
 
 
 def _abs(path: str) -> str:
@@ -69,8 +67,22 @@ def _least_recent(pool: List[str], recent: List[str], rank: Optional[Dict[str, i
     return sorted(pool, key=lambda p: (-last_used.get(p, never), rank.get(p, 0), random.random()))
 
 
+def painting_paths() -> set:
+    """Backgrounds that are classic paintings: the rows of the table in assets/backgrounds/SOURCES.md.
+    Everything else (the page's own illustrations) counts as an illustration."""
+    root = _abs(REEL_CFG.get("backgrounds_dir", "assets/backgrounds"))
+    try:
+        text = open(os.path.join(root, "SOURCES.md"), encoding="utf-8").read()
+    except OSError:
+        return set()
+    rel_root = _rel(root)
+    return {f"{rel_root}/{m}" for m in re.findall(r"^\| `([^`]+)` \|", text, flags=re.M)}
+
+
 def pick_backgrounds(moods: List[str], n: int) -> List[str]:
-    """Up to n pictures from the mood folders (in order of preference), least recently used first."""
+    """Up to n pictures from the mood folders (in order of preference), least recently used first.
+    Each reel uses one kind: illustrations, or (painting_share of the time) classic paintings;
+    when the chosen kind has nothing for these moods, the other kind is used."""
     pool, rank = [], {}
     for i, m in enumerate(moods):
         for p in list_backgrounds(m):
@@ -83,6 +95,10 @@ def pick_backgrounds(moods: List[str], n: int) -> List[str]:
             print(f"[Reels] No backgrounds for moods {moods}; using any folder. Add some to assets/backgrounds/.")
     if not pool:
         raise RuntimeError("No background images in assets/backgrounds/. Add some before making reels.")
+    paintings = painting_paths()
+    want_painting = random.random() < float(REEL_CFG.get("painting_share", 0.25))
+    kind = [p for p in pool if (p in paintings) == want_painting]
+    pool = kind or pool
     return _least_recent(pool, _recent_assets("bg_assets"), rank)[:max(1, min(n, len(pool)))]
 
 
@@ -201,12 +217,9 @@ def build_hashtags(vibe: str, extra: List[str], quote: bool) -> List[str]:
 
 
 def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
-    """An unused quote whose mood suits the vibe (calm vibes only)."""
-    moods = QUOTE_MOODS.get(vibe)
-    if not moods:
-        return None
+    """An unused quote tagged for this vibe (data/quotes.yaml `vibes:`); untagged quotes are never used in reels."""
     used = set(used_quote_ids())
-    fits = [q for q in load_quotes() if set(q.get("mood") or []) & moods]
+    fits = [q for q in load_quotes() if vibe in (q.get("vibes") or [])]
     fresh = [q for q in fits if q["id"] not in used]
     return random.choice(fresh) if fresh else None
 

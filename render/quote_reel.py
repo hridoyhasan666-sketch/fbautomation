@@ -345,30 +345,53 @@ def balanced_lines(text: str, font, max_width: int, d: ImageDraw.ImageDraw) -> L
     return words
 
 
-def text_layer(text: str, font_size: int = 54, max_width: int = 860, center_y: float = 0.5,
-               sub: str = "") -> Image.Image:
-    """RGBA layer: caption (with soft shadow) and an optional small attribution line."""
+def caption_scrim(src: Image.Image) -> float:
+    """How dark the haze behind a caption should be (0-1): stronger when the middle of the picture is bright."""
+    band = src.crop((0, int(src.height * 0.36), src.width, int(src.height * 0.64))).convert("L")
+    band = band.resize((64, 32))
+    a = np.asarray(band, dtype=np.float32)
+    lum = 0.5 * a.mean() + 0.5 * np.percentile(a, 85)   # bright patches matter, not just the average
+    return float(np.clip(0.18 + (lum - 70) / 130 * 0.5, 0.18, 0.68))
+
+
+def text_layer(text: str, font_size: int = 58, max_width: int = 860, center_y: float = 0.5,
+               sub: str = "", scrim: float = 0.4) -> Image.Image:
+    """RGBA layer: caption with a soft dark haze behind it, a dark halo and outline, and an optional
+    small attribution line. The haze (scrim, 0-1) keeps white text readable on bright pictures."""
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     font = ImageFont.truetype(CAPTION_FONT, font_size)
     lines = balanced_lines(text.upper(), font, max_width, d) if text else []
-    lh = int(font_size * 1.15)
+    lh = int(font_size * 1.18)
     y0 = int(H * center_y - len(lines) * lh / 2)
+    sf = ImageFont.truetype(CAPTION_FONT, int(font_size * 0.62))
+    sub_y = y0 + len(lines) * lh + 26
+    if not lines and not sub:
+        return layer
 
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
+    # Haze: a wide, very soft dark band behind the whole text block.
+    top = y0 - 40
+    bottom = (sub_y + int(font_size * 0.62) + 30) if sub else (y0 + len(lines) * lh + 30)
+    widest = max([d.textlength(ln, font=font) for ln in lines] +
+                 ([d.textlength(sub.upper(), font=sf)] if sub else []))
+    haze = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(haze).ellipse((W / 2 - widest / 2 - 150, top - 60, W / 2 + widest / 2 + 150, bottom + 60),
+                                 fill=(8, 8, 12, int(255 * scrim)))
+    haze = haze.filter(ImageFilter.GaussianBlur(70))
+
+    # Halo: thick dark stroke, blurred, so each letter stands off the picture.
+    halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(halo)
     for i, ln in enumerate(lines):
         x = (W - d.textlength(ln, font=font)) / 2
-        sd.text((x + 2, y0 + i * lh + 3), ln, font=font, fill=(0, 0, 0, 200))
-        d.text((x, y0 + i * lh), ln, font=font, fill=(250, 248, 242, 255))
+        hd.text((x + 1, y0 + i * lh + 3), ln, font=font, fill=(0, 0, 0, 235), stroke_width=7, stroke_fill=(0, 0, 0, 235))
+        d.text((x, y0 + i * lh), ln, font=font, fill=(252, 250, 245, 255), stroke_width=2, stroke_fill=(20, 18, 16, 200))
     if sub:
-        sf = ImageFont.truetype(CAPTION_FONT, int(font_size * 0.62))
         x = (W - d.textlength(sub.upper(), font=sf)) / 2
-        y = y0 + len(lines) * lh + 26
-        sd.text((x + 2, y + 2), sub.upper(), font=sf, fill=(0, 0, 0, 200))
-        d.text((x, y), sub.upper(), font=sf, fill=(225, 205, 160, 235))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(4))
-    return Image.alpha_composite(shadow, layer)
+        hd.text((x + 1, sub_y + 2), sub.upper(), font=sf, fill=(0, 0, 0, 230), stroke_width=5, stroke_fill=(0, 0, 0, 230))
+        d.text((x, sub_y), sub.upper(), font=sf, fill=(235, 214, 165, 245), stroke_width=1, stroke_fill=(20, 18, 16, 190))
+    halo = halo.filter(ImageFilter.GaussianBlur(7))
+    return Image.alpha_composite(Image.alpha_composite(haze, halo), layer)
 
 
 def watermark_layer(text: str) -> Image.Image:
@@ -474,7 +497,7 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
             if seg["img"] != cur_img:
                 cur_img, img_pos = seg["img"], 0
                 src = load_cover(images[cur_img], grade=grade)
-            caption = Overlay(text_layer(seg.get("text", ""), sub=seg.get("sub", "")))
+            caption = Overlay(text_layer(seg.get("text", ""), sub=seg.get("sub", ""), scrim=caption_scrim(src)))
             last_seg = si == len(segments) - 1
             img_total = img_frames[cur_img]
             for f in range(n):

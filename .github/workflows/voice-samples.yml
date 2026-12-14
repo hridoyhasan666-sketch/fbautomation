@@ -1,0 +1,58 @@
+name: Voice Samples to Telegram (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      voices:
+        description: "Comma-separated Kokoro voices (empty = all male voices not yet rejected)"
+        required: false
+        default: ""
+      speed:
+        description: "Speed (1.0 = normal)"
+        required: false
+        default: "0.8"
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install -r requirements-reels.txt
+
+      - name: Cache Kokoro voice model
+        id: kokoro-cache
+        uses: actions/cache@v4
+        with:
+          path: models/kokoro
+          key: kokoro-model-v1.0
+
+      - name: Download Kokoro voice model
+        if: steps.kokoro-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models/kokoro
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -fsSL -o models/kokoro/kokoro-v1.0.onnx "$base/kokoro-v1.0.onnx"
+          curl -fsSL -o models/kokoro/voices-v1.0.bin "$base/voices-v1.0.bin"
+          echo "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5  models/kokoro/kokoro-v1.0.onnx" | sha256sum -c
+          echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  models/kokoro/voices-v1.0.bin" | sha256sum -c
+
+      - name: Send samples
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+          VOICES: ${{ inputs.voices }}
+          SPEED: ${{ inputs.speed }}
+        run: |
+          [[ "$VOICES" =~ ^[a-z_,]*$ ]] || { echo "bad voices"; exit 1; }
+          [[ "$SPEED" =~ ^[0-9.]+$ ]] || { echo "bad speed"; exit 1; }
+          python ops/voice_samples.py "$VOICES" "$SPEED"

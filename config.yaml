@@ -53,6 +53,7 @@ reels:
   audio_dir: "assets/audio"    # copyright-free calm music; one track is picked at random per reel
   output_dir: "data/rendered_reels"
   max_images: 3
+  painting_share: 0.25         # share of reels on classic paintings; the rest use the page's illustrations
   # Caption = a short line in the persona voice (Gemini) + "— Author, Book (Year)" + hashtags:
   #   reach + niche + #Author + #Book + 1-2 themes Gemini picks from theme_hashtags + #SincerelyYours
   caption:
@@ -62,8 +63,8 @@ reels:
                      "#selfgrowth", "#mindfulness", "#hope", "#healing", "#inspiration", "#poetry", "#nostalgia"]
     max_hashtags: 12
   render:
-    narrate: true              # read each line aloud (Kokoro, offline); captions stay while it's spoken
-    voice: "bm_george"         # deep, older British storyteller (chosen 2026-12-14)
+    narrate: false             # voice off until a new one is picked (bm_george rejected 2026-12-14); see voice-samples.yml
+    voice: "bm_george"         # Kokoro voice used when narrate is true
     voice_speed: 0.8           # slow and calm (1.0 = normal)
     music_volume: 0.25         # soft music under the voice
     read_base: 1.4             # seconds each caption stays on screen...
@@ -75,7 +76,7 @@ reels:
 
 # Reel vibes. For each one: what Gemini writes (brief), which music folder (assets/audio/<vibe>/) and picture
 # moods it uses, how fast captions move (pace), its theme hashtags, and how often it uses a classic quote
-# instead of new text (quote_share; quotes only for calm vibes). Text, music and pace always match.
+# instead of new text (quote_share; only quotes tagged with that vibe in data/quotes.yaml). Text, music and pace always match.
 reel_vibes:
   humor:
     label: "Relatable & Chaotic Humor"
@@ -102,7 +103,7 @@ reel_vibes:
     label: "Empowering & Structured"
     brief: "Firm, structured encouragement: short rules or steps for a better life, each line one clear point. Confident and kind, never preachy, no hustle-culture clichés."
     backgrounds: [morning, daylight]
-    quote_share: 0
+    quote_share: 0.3
     pace: { read_base: 1.1, read_per_word: 0.33, line_pause: 0.5, sentence_pause: 0.8, lead_in: 0.5, tail: 1.8, zoom: 1.08, dissolve: 0.5 }
     hashtags: ["#motivation", "#selfgrowth", "#mindset", "#discipline"]
   aspirational:
