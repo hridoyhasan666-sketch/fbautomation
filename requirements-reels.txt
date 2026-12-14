@@ -2,6 +2,6 @@
 -r requirements.txt
 numpy>=1.26
 imageio-ffmpeg>=0.5
-# Only if config reels.render.narrate is true:
-#   soundfile>=0.12
-#   kokoro-onnx>=0.4   (plus the model files in models/kokoro/)
+# Voice (config reels.render.narrate). Model files are downloaded into models/kokoro/ by generate.yml.
+soundfile>=0.12
+kokoro-onnx>=0.4

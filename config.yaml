@@ -62,7 +62,10 @@ reels:
                      "#selfgrowth", "#mindfulness", "#hope", "#healing", "#inspiration", "#poetry", "#nostalgia"]
     max_hashtags: 12
   render:
-    narrate: false             # no voice: captions only, over soft music from assets/audio/
+    narrate: true              # read each line aloud (Kokoro, offline); captions stay while it's spoken
+    voice: "bm_george"         # deep, older British storyteller (chosen 2026-12-14)
+    voice_speed: 0.8           # slow and calm (1.0 = normal)
+    music_volume: 0.25         # soft music under the voice
     read_base: 1.4             # seconds each caption stays on screen...
     read_per_word: 0.42        # ...plus this per word (raise both for slower)
     line_pause: 0.9            # extra seconds after a line
