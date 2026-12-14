@@ -351,7 +351,7 @@ def caption_scrim(src: Image.Image) -> float:
     band = band.resize((64, 32))
     a = np.asarray(band, dtype=np.float32)
     lum = 0.5 * a.mean() + 0.5 * np.percentile(a, 85)   # bright patches matter, not just the average
-    return float(np.clip(0.18 + (lum - 70) / 130 * 0.5, 0.18, 0.68))
+    return float(np.clip(0.15 + (lum - 70) / 130 * 0.35, 0.15, 0.48))
 
 
 def text_layer(text: str, font_size: int = 58, max_width: int = 860, center_y: float = 0.5,
@@ -375,9 +375,9 @@ def text_layer(text: str, font_size: int = 58, max_width: int = 860, center_y: f
     widest = max([d.textlength(ln, font=font) for ln in lines] +
                  ([d.textlength(sub.upper(), font=sf)] if sub else []))
     haze = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(haze).ellipse((W / 2 - widest / 2 - 150, top - 60, W / 2 + widest / 2 + 150, bottom + 60),
+    ImageDraw.Draw(haze).ellipse((W / 2 - widest / 2 - 120, top - 30, W / 2 + widest / 2 + 120, bottom + 30),
                                  fill=(8, 8, 12, int(255 * scrim)))
-    haze = haze.filter(ImageFilter.GaussianBlur(70))
+    haze = haze.filter(ImageFilter.GaussianBlur(95))
 
     # Halo: thick dark stroke, blurred, so each letter stands off the picture.
     halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
