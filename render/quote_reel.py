@@ -76,6 +76,16 @@ def ffmpeg_exe() -> str:
 
 # ---------------------------------------------------------------- text → lines
 
+def audio_seconds(path: str) -> float:
+    """Length of an audio file in seconds (0 if unknown), read from ffmpeg's header info."""
+    try:
+        r = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", path], capture_output=True, text=True)
+        m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    except Exception:
+        return 0.0
+
+
 def split_quote(text: str, max_words: int = 7, min_words: int = 3) -> List[str]:
     """Breaks a quote into short spoken/caption lines, at punctuation first, then evenly by words."""
     text = re.sub(r"\s+", " ", text.strip())
@@ -534,7 +544,14 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
         fade = (f"afade=t=in:d=1.5,afade=t=out:st={max(T - 2.5, 0):.3f}:d=2.5")
         norm = (f"apad,atrim=0:{T:.3f},loudnorm=I={float(o['loudness'])}:TP=-1.5:LRA=11,"
                 f"aresample={AUDIO_SR}")
-        music_in = f"aresample={AUDIO_SR},aformat=channel_layouts=stereo,atrim=0:{T:.3f},asetpts=PTS-STARTPTS"
+        # Long tracks: start at a random point (seeded per reel) so reels sharing one song don't all sound alike.
+        m_start = 0.0
+        if music:
+            m_len = audio_seconds(music)
+            if m_len > T + 20:
+                m_start = float(rng.uniform(5.0, m_len - T - 5.0))
+        music_in = (f"aresample={AUDIO_SR},aformat=channel_layouts=stereo,"
+                    f"atrim={m_start:.3f}:{m_start + T:.3f},asetpts=PTS-STARTPTS")
         voice_chain = (f"aresample={AUDIO_SR},aformat=channel_layouts=stereo,highpass=f=80,"
                        f"equalizer=f=180:t=q:w=1:g=2,acompressor=threshold=-18dB:ratio=3:attack=5:release=150")
         args, n_in = [], 0

@@ -53,7 +53,8 @@ quotes:
 reels:
   reveal_author: true          # false = end on "— ?" and ask "who wrote this?" instead
   backgrounds_dir: "assets/backgrounds"   # one folder per mood; see its README
-  audio_dir: "assets/audio"    # copyright-free calm music; one track is picked at random per reel
+  audio_dir: "assets/audio"    # per-vibe music folders (used only when music_file is empty)
+  music_file: "assets/audio/final music.mp3"   # the page owner's chosen track, for every reel (2026-12-15)
   output_dir: "data/rendered_reels"
   max_images: 3
   painting_share: 0.25         # share of reels on classic paintings; the rest use the page's illustrations

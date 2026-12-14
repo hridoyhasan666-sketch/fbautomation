@@ -1,5 +1,9 @@
 # Background music
 
+**In use (2026-12-15):** every reel uses `final music.mp3`, chosen and supplied by the page owner
+(config `reels.music_file`); each reel starts at a random point in it. The per-vibe tracks below are kept
+but unused while `music_file` is set.
+
 Every track is free of copyright (public domain or CC0), so no credit is required and reels can't be claimed.
 Each file is the first 90 seconds of the recording, with a soft fade-out. Tracks are sorted by reel vibe
 (`assets/audio/<vibe>/`); a reel uses the track of its vibe that was used least recently.

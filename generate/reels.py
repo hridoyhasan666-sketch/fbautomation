@@ -103,7 +103,13 @@ def pick_backgrounds(moods: List[str], n: int) -> List[str]:
 
 
 def pick_music(vibe: str) -> Optional[str]:
-    """A track from assets/audio/<vibe>/, least recently used first."""
+    """The page's chosen track (config reels.music_file) for every reel; otherwise a track from
+    assets/audio/<vibe>/, least recently used first."""
+    chosen = REEL_CFG.get("music_file")
+    if chosen:
+        if os.path.exists(_abs(chosen)):
+            return chosen
+        print(f"[Reels] music_file {chosen} not found; using the vibe's folder.")
     folder = os.path.join(_abs(REEL_CFG.get("audio_dir", "assets/audio")), vibe)
     if not os.path.isdir(folder):
         print(f"[Reels] No music folder for vibe '{vibe}'.")
