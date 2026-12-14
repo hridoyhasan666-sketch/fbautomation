@@ -8,6 +8,7 @@ Run by .github/workflows/voice-samples.yml (needs the Kokoro model in models/kok
 import os
 import sys
 import tempfile
+import time
 
 import requests
 
@@ -48,13 +49,20 @@ def main() -> None:
         except Exception as e:
             print(f"[Voices] {v} failed: {e}")
             continue
-        with open(out, "rb") as f:
-            r = requests.post(f"{api}/sendVideo", timeout=120, files={"video": (f"{v}.mp4", f)}, data={
-                "chat_id": chat, "caption": f"🎙 {v}", "supports_streaming": "true",
-                "width": 1080, "height": 1920})
-        ok = r.ok and r.json().get("ok")
-        print(f"[Voices] {v}: {info.get('seconds', 0):.1f}s, {'sent' if ok else r.text[:200]}")
-
+        ok, err = False, ""
+        for attempt in range(3):          # Telegram sometimes drops large uploads; try again
+            try:
+                with open(out, "rb") as f:
+                    r = requests.post(f"{api}/sendVideo", timeout=180, files={"video": (f"{v}.mp4", f)}, data={
+                        "chat_id": chat, "caption": f"🎙 {v}", "supports_streaming": "true",
+                        "width": 1080, "height": 1920})
+                ok, err = bool(r.ok and r.json().get("ok")), r.text[:200]
+                if ok:
+                    break
+            except requests.RequestException as e:
+                err = str(e)[:200]
+            time.sleep(5 * (attempt + 1))
+        print(f"[Voices] {v}: {info.get('seconds', 0):.1f}s, {'sent' if ok else 'NOT sent: ' + err}")
 
 if __name__ == "__main__":
     main()
