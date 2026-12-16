@@ -2,14 +2,16 @@ name: Re-render Pending Reels (manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      repick_paintings:
+        description: "Only re-make reels made of paintings, on fresh illustrations"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: read      # wait_turn.sh reads the run list
 
-# Shares the DB lock with the other workflows.
-concurrency:
-  group: fb-engine-db
-  cancel-in-progress: false
 
 jobs:
   run:
@@ -20,6 +22,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+      - name: Wait for earlier DB runs, then take the latest DB
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/scripts/wait_turn.sh
+          git fetch -q origin main && git reset -q --hard origin/main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -37,7 +45,8 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: python ops/rerender_pending.py
+          REPICK: ${{ inputs.repick_paintings }}
+        run: python ops/rerender_pending.py $([ "$REPICK" = "true" ] && echo --repick-paintings)
 
       - name: Commit and push database
         run: |

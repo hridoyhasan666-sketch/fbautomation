@@ -15,6 +15,9 @@ from render.card import CardRenderer
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUOTES_PATH = os.path.join(BASE_DIR, "data", "quotes.yaml")
+# Reel-only quotes curated from a large quote dataset against prompts/quote_standard.md. Kept apart from the
+# checked public-domain library: they are never used on guess-the-quote cards.
+REEL_QUOTES_PATH = os.path.join(BASE_DIR, "data", "quotes_reels.yaml")
 
 QUESTIONS = {
     "writer": [
@@ -35,6 +38,15 @@ QUESTIONS = {
 def load_quotes() -> List[Dict[str, Any]]:
     with open(QUOTES_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f).get("quotes", [])
+
+
+def load_reel_quotes() -> List[Dict[str, Any]]:
+    """Every quote reels may use: the checked library plus data/quotes_reels.yaml (if present)."""
+    quotes = load_quotes()
+    if os.path.exists(REEL_QUOTES_PATH):
+        with open(REEL_QUOTES_PATH, encoding="utf-8") as f:
+            quotes += (yaml.safe_load(f) or {}).get("quotes", [])
+    return quotes
 
 
 def used_quote_ids() -> List[str]:

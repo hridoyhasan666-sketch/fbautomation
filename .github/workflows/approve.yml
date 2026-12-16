@@ -6,11 +6,8 @@ on:
 
 permissions:
   contents: write
+  actions: read      # wait_turn.sh reads the run list
 
-# Shares the DB lock with the other workflows; queued taps run one after another.
-concurrency:
-  group: fb-engine-db
-  cancel-in-progress: false
 
 jobs:
   run:
@@ -20,6 +17,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+      - name: Wait for earlier DB runs, then take the latest DB
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/scripts/wait_turn.sh
+          git fetch -q origin main && git reset -q --hard origin/main
 
       - name: Set up Python
         uses: actions/setup-python@v5

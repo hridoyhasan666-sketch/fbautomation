@@ -1,6 +1,7 @@
 """
 Re-renders reels still waiting for approval with the current settings (music, captions), keeping each
-reel's text, caption and pictures. The new video replaces the old one in R2 under the same key; the old
+reel's text and caption. With --repick-paintings, only reels made entirely of classic paintings are re-made,
+on fresh illustrations; otherwise every waiting reel is re-made on its own pictures. The new video replaces the old one in R2 under the same key; the old
 Telegram message is marked as replaced (buttons removed) and the new version is sent for approval.
 
 Run by .github/workflows/rerender-pending.yml.
@@ -12,8 +13,8 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 from bot.telegram_bot import TelegramApprovalBot  # noqa: E402
 from db.database import get_connection  # noqa: E402
-from generate.quotes import load_quotes  # noqa: E402
-from generate.reels import REEL_CFG, VIBES, _abs, pick_music  # noqa: E402
+from generate.quotes import load_reel_quotes  # noqa: E402
+from generate.reels import REEL_CFG, VIBES, _abs, painting_paths, pick_backgrounds, pick_music  # noqa: E402
 from render.quote_reel import render_quote_reel, render_text_reel  # noqa: E402
 from storage import r2  # noqa: E402
 
@@ -26,7 +27,9 @@ def pending_reels():
 
 def main() -> None:
     bot = TelegramApprovalBot()
-    quotes = {q["id"]: q for q in load_quotes()}
+    quotes = {q["id"]: q for q in load_reel_quotes()}
+    repick = "--repick-paintings" in sys.argv
+    paintings = painting_paths()
     posts = pending_reels()
     print(f"[Rerender] {len(posts)} reels waiting for approval.")
     done = 0
@@ -35,7 +38,17 @@ def main() -> None:
         if vibe not in VIBES:
             print(f"[Rerender] {p['post_id']}: unknown vibe {vibe}, skipped.")
             continue
-        images = [_abs(b) for b in (p.get("bg_assets") or "").split(",") if b]
+        bg = [b for b in (p.get("bg_assets") or "").split(",") if b]
+        quote = quotes.get(p.get("candidate_id")) if p["seed_id"] == "quotes" else None
+        if repick:
+            if not bg or not all(b in paintings for b in bg):
+                continue
+            moods = [m for m in (quote or {}).get("mood", [])] + list(VIBES[vibe].get("backgrounds", []))
+            bg = pick_backgrounds(moods, max(1, len(bg)), kind="illustration")
+            if all(b in paintings for b in bg):
+                print(f"[Rerender] {p['post_id']}: no illustrations for its moods yet, skipped.")
+                continue
+        images = [_abs(b) for b in bg]
         if not images or not all(os.path.exists(i) for i in images):
             print(f"[Rerender] {p['post_id']}: pictures missing, skipped.")
             continue
@@ -44,8 +57,8 @@ def main() -> None:
         out = _abs(p["reel_video_path"])
         os.makedirs(os.path.dirname(out), exist_ok=True)
         try:
-            if p["seed_id"] == "quotes" and p.get("candidate_id") in quotes:
-                render_quote_reel(quotes[p["candidate_id"]], images, out, music=_abs(music) if music else None,
+            if quote:
+                render_quote_reel(quote, images, out, music=_abs(music) if music else None,
                                   reveal=True, options=options)
             else:
                 render_text_reel(p["body"].split("\n"), images, out, music=_abs(music) if music else None,
@@ -65,13 +78,14 @@ def main() -> None:
         track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
         source_line = p["source_line"].rsplit("music: ", 1)[0] + f"music: {track}"
         with get_connection() as conn:
-            conn.execute("UPDATE posts SET source_line = ? WHERE post_id = ?", (source_line, p["post_id"]))
+            conn.execute("UPDATE posts SET source_line = ?, bg_assets = ? WHERE post_id = ?",
+                         (source_line, ",".join(bg), p["post_id"]))
         p["source_line"] = source_line
 
         if p.get("telegram_message_id"):
             bot._api("editMessageText", json={
                 "chat_id": bot.admin_chat_id, "message_id": int(p["telegram_message_id"]),
-                "text": f"♻️ {p['post_id']} was replaced by a new version with the new music (sent below)."})
+                "text": f"♻️ {p['post_id']} was replaced by a new version (sent below)."})
         if bot.send_post_for_approval(p):
             done += 1
     print(f"[Rerender] Re-sent {done} reels.")

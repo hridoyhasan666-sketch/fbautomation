@@ -40,7 +40,7 @@ WATERMARK_FONT = os.path.join(FONT_DIR, "DancingScript.ttf")
 W, H, FPS = 1080, 1920, 30
 VOICE_SR = 24000
 AUDIO_SR = 48000
-MIN_SECONDS, MAX_SECONDS = 3.0, 90.0
+MIN_SECONDS, MAX_SECONDS = 3.0, 90.0   # hard limits; the usual minimum is the "min_seconds" option
 
 # Calm and slow by default. No voice: captions are timed for slow reading over soft music.
 DEFAULTS = {
@@ -55,6 +55,7 @@ DEFAULTS = {
     "lead_in": 0.8,            # quiet image before the first word
     "tail": 2.2,               # hold on the last line after the voice ends
     "min_line_seconds": 2.6,
+    "min_seconds": 10.0,       # every reel lasts at least this long (page owner, 2026-12-16)
     "max_words_per_line": 7,
     "zoom": 1.06,              # push-in over the whole time an image is on screen
     "dissolve": 0.9,           # seconds of crossfade between images
@@ -457,9 +458,12 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     total = sum(durations)
     if total > MAX_SECONDS:
         raise ValueError(f"Reel would be {total:.1f}s; Facebook Reels allow at most {MAX_SECONDS:.0f}s.")
-    if total < MIN_SECONDS:
-        durations[-1] += MIN_SECONDS - total
-        total = MIN_SECONDS
+    floor = max(MIN_SECONDS, float(o.get("min_seconds") or 0))
+    if total < floor:
+        # Short quote: stretch every line evenly so it reads slower, instead of freezing on the last one.
+        scale = floor / total
+        durations = [d_ * scale for d_ in durations]
+        total = sum(durations)
 
     frame_counts = [int(round(d * FPS)) for d in durations]
     n_frames = sum(frame_counts)

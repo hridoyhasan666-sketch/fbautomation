@@ -7,6 +7,11 @@
 # vibes: which reel types may use the quote (config.yaml reel_vibes), judged by its feeling:
 #   reflective = emotional, aching, honest; cozy = warm, gentle, comforting; empowering = inspirational, courage.
 #   [] = never used in reels (trivia or witty lines that only suit the guess-the-quote cards).
+#   Reel quotes must meet prompts/quote_standard.md: one of its five themes, understood on ONE read by a tired
+#   reader, simple everyday words, real depth. Hand-curated to it on 2026-12-16 (81 -> 31); at pick time each
+#   quote is also judged by generate/quote_standard.py. Hard, long or off-theme lines stay [] (cards only).
+#   reflective = love & healing; empowering = self-worth & resilience; cozy = calm & inner peace;
+#   extra lanes: tender = tender love; comfort; family = family & friendship; gratitude; wit = wit with a truth.
 # Add your own at the bottom; `id` must be unique.
 
 quotes:
@@ -20,7 +25,7 @@ quotes:
     ask: book
   - id: austen-pp-reading
     mood: [daylight, golden]
-    vibes: [cozy]
+    vibes: []
     text: "I declare after all there is no enjoyment like reading!"
     author: Jane Austen
     book: Pride and Prejudice
@@ -41,14 +46,14 @@ quotes:
     year: 1817
   - id: austen-persuasion-pierce
     mood: [dusk, rain]
-    vibes: [reflective]
+    vibes: [reflective, tender]
     text: "You pierce my soul. I am half agony, half hope."
     author: Jane Austen
     book: Persuasion
     year: 1817
   - id: tolstoy-anna-families
     mood: [dusk, golden]
-    vibes: [reflective]
+    vibes: []
     text: "Happy families are all alike; every unhappy family is unhappy in its own way."
     author: Leo Tolstoy
     book: Anna Karenina
@@ -56,7 +61,7 @@ quotes:
     note: Constance Garnett translation
   - id: tolstoy-war-patience
     mood: [dusk, morning]
-    vibes: [empowering]
+    vibes: [empowering, cozy]
     text: "The strongest of all warriors are these two — Time and Patience."
     author: Leo Tolstoy
     book: War and Peace
@@ -64,7 +69,7 @@ quotes:
     note: Louise and Aylmer Maude translation
   - id: dickens-tale-best
     mood: [dusk, night]
-    vibes: [reflective]
+    vibes: []
     text: "It was the best of times, it was the worst of times."
     author: Charles Dickens
     book: A Tale of Two Cities
@@ -72,7 +77,7 @@ quotes:
     ask: book
   - id: dickens-tale-farfar
     mood: [dusk, night]
-    vibes: [reflective]
+    vibes: []
     text: "It is a far, far better thing that I do, than I have ever done; it is a far, far better rest that I go to than I have ever known."
     author: Charles Dickens
     book: A Tale of Two Cities
@@ -94,42 +99,42 @@ quotes:
     year: 1861
   - id: dickens-carol-honour
     mood: [snow, golden]
-    vibes: [cozy]
+    vibes: []
     text: "I will honour Christmas in my heart, and try to keep it all the year."
     author: Charles Dickens
     book: A Christmas Carol
     year: 1843
   - id: thoreau-walden-desperation
     mood: [dusk, rain]
-    vibes: [reflective]
+    vibes: []
     text: "The mass of men lead lives of quiet desperation."
     author: Henry David Thoreau
     book: Walden
     year: 1854
   - id: thoreau-walden-woods
     mood: [morning, daylight]
-    vibes: [reflective]
+    vibes: []
     text: "I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach."
     author: Henry David Thoreau
     book: Walden
     year: 1854
   - id: thoreau-walden-simplify
     mood: [morning, daylight]
-    vibes: [cozy]
+    vibes: []
     text: "Our life is frittered away by detail. Simplify, simplify."
     author: Henry David Thoreau
     book: Walden
     year: 1854
   - id: thoreau-walden-truth
     mood: [morning, dusk]
-    vibes: [empowering]
+    vibes: []
     text: "Rather than love, than money, than fame, give me truth."
     author: Henry David Thoreau
     book: Walden
     year: 1854
   - id: ebronte-wuthering-souls
     mood: [night, rain]
-    vibes: [reflective]
+    vibes: [reflective, tender]
     text: "Whatever our souls are made of, his and mine are the same."
     author: Emily Brontë
     book: Wuthering Heights
@@ -143,7 +148,7 @@ quotes:
     year: 1847
   - id: cbronte-jane-animosity
     mood: [golden, morning]
-    vibes: [reflective]
+    vibes: []
     text: "Life appears to me too short to be spent in nursing animosity or registering wrongs."
     author: Charlotte Brontë
     book: Jane Eyre
@@ -158,7 +163,7 @@ quotes:
     ask: book
   - id: fitzgerald-gatsby-boats
     mood: [dusk, night]
-    vibes: [reflective]
+    vibes: []
     text: "So we beat on, boats against the current, borne back ceaselessly into the past."
     author: F. Scott Fitzgerald
     book: The Great Gatsby
@@ -204,7 +209,7 @@ quotes:
     ask: writer
   - id: wilde-windermere-stars
     mood: [night]
-    vibes: [empowering, reflective]
+    vibes: [empowering]
     text: "We are all in the gutter, but some of us are looking at the stars."
     author: Oscar Wilde
     book: Lady Windermere's Fan
@@ -212,7 +217,7 @@ quotes:
     ask: writer
   - id: wilde-windermere-experience
     mood: [dusk, golden]
-    vibes: [reflective]
+    vibes: [wit]
     text: "Experience is the name every one gives to their mistakes."
     author: Oscar Wilde
     book: Lady Windermere's Fan
@@ -220,7 +225,7 @@ quotes:
     ask: writer
   - id: wilde-earnest-truth
     mood: [daylight, dusk]
-    vibes: [reflective]
+    vibes: []
     text: "The truth is rarely pure and never simple."
     author: Oscar Wilde
     book: The Importance of Being Earnest
@@ -228,7 +233,7 @@ quotes:
     ask: writer
   - id: shelley-frank-fearless
     mood: [night, rain]
-    vibes: [empowering]
+    vibes: []
     text: "Beware; for I am fearless, and therefore powerful."
     author: Mary Shelley
     book: Frankenstein
@@ -257,7 +262,7 @@ quotes:
     year: 1884
   - id: aurelius-meditations-happy
     mood: [morning, daylight]
-    vibes: [cozy]
+    vibes: [cozy, gratitude]
     text: "Very little is needed to make a happy life."
     author: Marcus Aurelius
     book: Meditations
@@ -266,7 +271,7 @@ quotes:
     ask: writer
   - id: aurelius-meditations-change
     mood: [morning, dusk]
-    vibes: [empowering]
+    vibes: [cozy, empowering]
     text: "The universe is change; our life is what our thoughts make it."
     author: Marcus Aurelius
     book: Meditations
@@ -275,7 +280,7 @@ quotes:
     ask: writer
   - id: aurelius-meditations-goodman
     mood: [morning, daylight]
-    vibes: [empowering]
+    vibes: []
     text: "No longer talk at all about the kind of man that a good man ought to be, but be such."
     author: Marcus Aurelius
     book: Meditations
@@ -284,7 +289,7 @@ quotes:
     ask: writer
   - id: seneca-letters-time
     mood: [dusk, golden]
-    vibes: [reflective]
+    vibes: []
     text: "Nothing, Lucilius, is ours, except time."
     author: Seneca
     book: Letters from a Stoic (Moral Letters to Lucilius)
@@ -293,7 +298,7 @@ quotes:
     ask: writer
   - id: emerson-selfreliance-great
     mood: [dusk, night]
-    vibes: [empowering]
+    vibes: []
     text: "To be great is to be misunderstood."
     author: Ralph Waldo Emerson
     book: Self-Reliance
@@ -309,7 +314,7 @@ quotes:
     ask: writer
   - id: emerson-selfreliance-trust
     mood: [morning, golden]
-    vibes: [empowering]
+    vibes: []
     text: "Trust thyself: every heart vibrates to that iron string."
     author: Ralph Waldo Emerson
     book: Self-Reliance
@@ -333,7 +338,7 @@ quotes:
     ask: writer
   - id: shakespeare-asyoulike-stage
     mood: [golden, dusk]
-    vibes: [reflective]
+    vibes: []
     text: "All the world's a stage, and all the men and women merely players."
     author: William Shakespeare
     book: As You Like It
@@ -341,7 +346,7 @@ quotes:
     ask: book
   - id: eliot-middlemarch-live
     mood: [golden, morning]
-    vibes: [reflective, cozy]
+    vibes: [cozy, reflective]
     text: "What do we live for, if it is not to make life less difficult to each other?"
     author: George Eliot
     book: Middlemarch
@@ -385,21 +390,21 @@ quotes:
     year: 1871
   - id: montgomery-anne-tomorrow
     mood: [morning]
-    vibes: [cozy]
+    vibes: [cozy, reflective]
     text: "Isn't it nice to think that tomorrow is a new day with no mistakes in it yet?"
     author: L. M. Montgomery
     book: Anne of Green Gables
     year: 1908
   - id: burnett-garden-world
     mood: [morning, daylight]
-    vibes: [cozy]
+    vibes: []
     text: "If you look the right way, you can see that the whole world is a garden."
     author: Frances Hodgson Burnett
     book: The Secret Garden
     year: 1911
   - id: dostoevsky-crime-pain
     mood: [night, rain]
-    vibes: [reflective]
+    vibes: []
     text: "Pain and suffering are always inevitable for a large intelligence and a deep heart."
     author: Fyodor Dostoevsky
     book: Crime and Punishment
@@ -407,7 +412,7 @@ quotes:
     note: Constance Garnett translation
   - id: grahame-willows-boats
     mood: [daylight, golden]
-    vibes: [cozy]
+    vibes: []
     text: "There is nothing — absolutely nothing — half so much worth doing as simply messing about in boats."
     author: Kenneth Grahame
     book: The Wind in the Willows
@@ -437,7 +442,7 @@ quotes:
     year: 1889
   - id: gibran-prophet-children
     mood: [morning, golden]
-    vibes: [reflective]
+    vibes: []
     text: "Your children are not your children. They are the sons and daughters of Life's longing for itself."
     author: Kahlil Gibran
     book: The Prophet
@@ -461,35 +466,35 @@ quotes:
     year: 1847
   - id: cbronte-jane-conscience
     mood: [dusk, golden]
-    vibes: [empowering]
+    vibes: []
     text: "If all the world hated you, and believed you wicked, while your own conscience approved you, and absolved you from guilt, you would not be without friends."
     author: Charlotte Brontë
     book: Jane Eyre
     year: 1847
   - id: ebronte-wuthering-dreams
     mood: [night, rain]
-    vibes: [reflective]
+    vibes: []
     text: "I've dreamt in my life dreams that have stayed with me ever after, and changed my ideas; they've gone through and through me, like wine through water, and altered the colour of my mind."
     author: Emily Brontë
     book: Wuthering Heights
     year: 1847
   - id: ebronte-wuthering-relic
     mood: [rain, dusk]
-    vibes: [reflective]
+    vibes: []
     text: "Any relic of the dead is precious, if they were valued living."
     author: Emily Brontë
     book: Wuthering Heights
     year: 1847
   - id: ebronte-wuthering-proud
     mood: [dusk, rain]
-    vibes: [reflective]
+    vibes: []
     text: "Proud people breed sad sorrows for themselves."
     author: Emily Brontë
     book: Wuthering Heights
     year: 1847
   - id: austen-persuasion-devotion
     mood: [dusk, rain]
-    vibes: [reflective]
+    vibes: []
     text: "A man does not recover from such a devotion of the heart to such a woman! He ought not; he does not."
     author: Jane Austen
     book: Persuasion
@@ -503,7 +508,7 @@ quotes:
     year: 1817
   - id: austen-persuasion-emotion
     mood: [golden, dusk]
-    vibes: [reflective]
+    vibes: []
     text: "Anne hoped she had outlived the age of blushing; but the age of emotion she certainly had not."
     author: Jane Austen
     book: Persuasion
@@ -517,7 +522,7 @@ quotes:
     year: 1811
   - id: austen-pp-parting
     mood: [rain, dusk]
-    vibes: [reflective]
+    vibes: [reflective, family]
     text: "There is nothing so bad as parting with one's friends. One seems so forlorn without them."
     author: Jane Austen
     book: Pride and Prejudice
@@ -532,7 +537,7 @@ quotes:
     note: Constance Garnett translation
   - id: tolstoy-anna-sun
     mood: [golden, daylight]
-    vibes: [reflective, cozy]
+    vibes: []
     text: "Passing through rows of ironical eyes, he was drawn as naturally to her loving glance as a plant to the sun."
     author: Leo Tolstoy
     book: Anna Karenina
@@ -548,7 +553,7 @@ quotes:
     note: Constance Garnett translation
   - id: tolstoy-anna-peace
     mood: [morning, golden]
-    vibes: [cozy]
+    vibes: []
     text: "Real life had only for a time overcast the spiritual peace he had found, but it was still untouched within him."
     author: Leo Tolstoy
     book: Anna Karenina
@@ -556,7 +561,7 @@ quotes:
     note: Constance Garnett translation
   - id: tolstoy-anna-silent
     mood: [golden, snow]
-    vibes: [cozy]
+    vibes: [cozy, reflective, tender]
     text: "You are one of those delightful women in whose company it's sweet to be silent as well as to talk."
     author: Leo Tolstoy
     book: Anna Karenina
@@ -564,49 +569,49 @@ quotes:
     note: Constance Garnett translation
   - id: wilde-dorian-surpass
     mood: [golden, night]
-    vibes: [reflective]
+    vibes: [reflective, tender]
     text: "To be in love is to surpass one's self."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: wilde-dorian-heaven
     mood: [night]
-    vibes: [reflective]
+    vibes: []
     text: "Each of us has heaven and hell in him."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: wilde-dorian-sorrows
     mood: [rain, night]
-    vibes: [reflective]
+    vibes: []
     text: "Shallow sorrows and shallow loves live on. The loves and sorrows that are great are destroyed by their own plenitude."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: wilde-dorian-cure
     mood: [dusk, night]
-    vibes: [reflective]
+    vibes: []
     text: "Nothing can cure the soul but the senses, just as nothing can cure the senses but the soul."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: wilde-dorian-forgive
     mood: [dusk, golden]
-    vibes: [reflective]
+    vibes: [family, wit]
     text: "Children begin by loving their parents; as they grow older they judge them; sometimes they forgive them."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: wilde-dorian-bravest
     mood: [night, dusk]
-    vibes: [reflective, empowering]
+    vibes: []
     text: "The bravest man amongst us is afraid of himself."
     author: Oscar Wilde
     book: The Picture of Dorian Gray
     year: 1890
   - id: thoreau-walden-dawn
     mood: [morning]
-    vibes: [empowering]
+    vibes: []
     text: "Only that day dawns to which we are awake. There is more day to dawn. The sun is but a morning star."
     author: Henry David Thoreau
     book: Walden
@@ -641,42 +646,42 @@ quotes:
     year: 1916
   - id: tagore-stray-clouds
     mood: [golden, dusk]
-    vibes: [cozy, reflective]
+    vibes: []
     text: "Clouds come floating into my life from other days no longer to shed rain or usher storm but to give colour to my sunset sky."
     author: Rabindranath Tagore
     book: Stray Birds
     year: 1916
   - id: tagore-stray-dawn
     mood: [morning, night]
-    vibes: [empowering]
+    vibes: []
     text: "Night's darkness is a bag that bursts with the gold of the dawn."
     author: Rabindranath Tagore
     book: Stray Birds
     year: 1916
   - id: tagore-stray-love
     mood: [morning, daylight]
-    vibes: [cozy]
+    vibes: [cozy, gratitude]
     text: "We live in this world when we love it."
     author: Rabindranath Tagore
     book: Stray Birds
     year: 1916
   - id: tagore-stray-moments
     mood: [morning, daylight]
-    vibes: [empowering]
+    vibes: []
     text: "Never be afraid of the moments—thus sings the voice of the everlasting."
     author: Rabindranath Tagore
     book: Stray Birds
     year: 1916
   - id: tagore-stray-roots
     mood: [daylight, golden]
-    vibes: [reflective]
+    vibes: []
     text: "The roots below the earth claim no rewards for making the branches fruitful."
     author: Rabindranath Tagore
     book: Stray Birds
     year: 1916
   - id: tagore-gitanjali-melodies
     mood: [morning, golden]
-    vibes: [empowering]
+    vibes: []
     text: "When old words die out on the tongue, new melodies break forth from the heart; and where the old tracks are lost, new country is revealed with its wonders."
     author: Rabindranath Tagore
     book: Gitanjali
@@ -690,7 +695,7 @@ quotes:
     year: 1923
   - id: montgomery-anne-kindred
     mood: [daylight, golden]
-    vibes: [cozy]
+    vibes: [family]
     text: "Kindred spirits are not so scarce as I used to think. It's splendid to find out there are so many of them in the world."
     author: L. M. Montgomery
     book: Anne of Green Gables
@@ -704,14 +709,14 @@ quotes:
     year: 1851
   - id: melville-moby-water
     mood: [rain, dusk]
-    vibes: [cozy]
+    vibes: []
     text: "Yes, as every one knows, meditation and water are wedded for ever."
     author: Herman Melville
     book: Moby-Dick
     year: 1851
   - id: melville-moby-memories
     mood: [night, rain]
-    vibes: [reflective]
+    vibes: []
     text: "Wonderfullest things are ever the unmentionable; deep memories yield no epitaphs."
     author: Herman Melville
     book: Moby-Dick
@@ -725,35 +730,35 @@ quotes:
     year: 1851
   - id: emerson-essays-truth
     mood: [dusk]
-    vibes: [reflective]
+    vibes: []
     text: "God offers to every mind its choice between truth and repose."
     author: Ralph Waldo Emerson
     book: "Essays: First Series"
     year: 1841
   - id: shakespeare-romeo-parting
     mood: [night]
-    vibes: [reflective, cozy]
+    vibes: []
     text: "Good night, good night! parting is such sweet sorrow, that I shall say good night till it be morrow."
     author: William Shakespeare
     book: Romeo and Juliet
     year: 1597
   - id: shakespeare-romeo-slow
     mood: [morning, daylight]
-    vibes: [empowering]
+    vibes: [cozy, empowering]
     text: "Wisely and slow; they stumble that run fast."
     author: William Shakespeare
     book: Romeo and Juliet
     year: 1597
   - id: shakespeare-romeo-scars
     mood: [night, dusk]
-    vibes: [reflective]
+    vibes: []
     text: "He jests at scars that never felt a wound."
     author: William Shakespeare
     book: Romeo and Juliet
     year: 1597
   - id: aurelius-meditations-begood
     mood: [morning, daylight]
-    vibes: [empowering]
+    vibes: []
     text: "Do not act as if thou wert going to live ten thousand years. Death hangs over thee. While thou livest, while it is in thy power, be good."
     author: Marcus Aurelius
     book: Meditations
@@ -761,7 +766,7 @@ quotes:
     note: George Long translation
   - id: aurelius-meditations-learn
     mood: [morning]
-    vibes: [empowering, cozy]
+    vibes: []
     text: "Give thyself time to learn something new and good, and cease to be whirled around."
     author: Marcus Aurelius
     book: Meditations
@@ -769,7 +774,7 @@ quotes:
     note: George Long translation
   - id: aurelius-meditations-afraid
     mood: [dusk, morning]
-    vibes: [empowering]
+    vibes: [empowering, cozy]
     text: "Is any man afraid of change? Why what can take place without change?"
     author: Marcus Aurelius
     book: Meditations

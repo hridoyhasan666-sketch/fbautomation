@@ -1,7 +1,8 @@
 """
 Reels by vibe. Each reel has one vibe (config.yaml -> reel_vibes), and everything follows it:
   - text: new lines written by Gemini in the writer persona for that vibe, or (`quote_share` of the
-    time) a checked public-domain quote from data/quotes.yaml tagged with that vibe;
+    time) a checked public-domain quote from data/quotes.yaml tagged with that vibe. Either way it must
+    pass the quote standard (prompts/quote_standard.md, judged in generate/quote_standard.py);
   - music: a copyright-free track from assets/audio/<vibe>/;
   - pictures: 1-3 no-face backgrounds from the vibe's mood folders, least recently used first;
   - pace: how long captions stay, how fast pictures zoom and dissolve.
@@ -20,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from utils.config import CONFIG
 from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
-from generate.quotes import load_quotes, used_quote_ids, QUESTIONS
+from generate.quotes import load_reel_quotes, used_quote_ids, QUESTIONS
 from render.quote_reel import render_quote_reel, render_text_reel, images_for_length
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -79,7 +80,7 @@ def painting_paths() -> set:
     return {f"{rel_root}/{m}" for m in re.findall(r"^\| `([^`]+)` \|", text, flags=re.M)}
 
 
-def pick_backgrounds(moods: List[str], n: int) -> List[str]:
+def pick_backgrounds(moods: List[str], n: int, kind: Optional[str] = None) -> List[str]:
     """Up to n pictures from the mood folders (in order of preference), least recently used first.
     Each reel uses one kind: illustrations, or (painting_share of the time) classic paintings;
     when the chosen kind has nothing for these moods, the other kind is used."""
@@ -96,7 +97,7 @@ def pick_backgrounds(moods: List[str], n: int) -> List[str]:
     if not pool:
         raise RuntimeError("No background images in assets/backgrounds/. Add some before making reels.")
     paintings = painting_paths()
-    want_painting = random.random() < float(REEL_CFG.get("painting_share", 0.25))
+    want_painting = (kind == "painting") if kind else random.random() < float(REEL_CFG.get("painting_share", 0.25))
     kind = [p for p in pool if (p in paintings) == want_painting]
     pool = kind or pool
     return _least_recent(pool, _recent_assets("bg_assets"), rank)[:max(1, min(n, len(pool)))]
@@ -142,45 +143,72 @@ def _style_ok(text: str) -> Tuple[bool, str]:
     return GateChecker().check_style(text)
 
 
+def _theme(vibe: str) -> str:
+    v = VIBES[vibe]
+    return f"{v['label']}: {v['brief']}"
+
+
 def write_vibe_text(vibe: str) -> Optional[Dict[str, Any]]:
-    """New reel text for a vibe: 2-5 short caption lines + a caption + theme tags. None if Gemini fails."""
+    """New reel text for a vibe: 2-5 short caption lines + a caption. Gemini offers 3 options per attempt;
+    only one that passes the quote standard (generate/quote_standard.py) is used. None if none passes."""
     from generate.llm import call_json
+    from generate.quote_standard import standard, judge, MAX_WORDS
     v = VIBES[vibe]
     recent = get_recent_hooks(limit=40)
     avoid = "\n".join(f"- {h}" for h in recent[:15])
-    prompt = (
-        f"{_persona()}\n\n"
-        f"You are writing the on-screen text for a short Facebook Reel with the vibe \"{v['label']}\".\n"
-        f"What to write: {v['brief']}\n\n"
-        "The text appears one line at a time over a picture and matching music, with no voice. Rules:\n"
-        "- 2 to 5 lines, each line at most 9 words, at most 40 words in total. One idea only.\n"
-        "- It must make sense in 5 seconds and feel true. Plain, warm words. No emojis, no hashtags, no links, "
-        "no exact years, at most one exclamation mark. Not a famous quote, and not attributed to anyone.\n"
-        "- The last line is the strongest: the punchline, the turn, or the line people screenshot.\n"
-        f"- Do not repeat or closely echo these recent openings:\n{avoid or '- (none)'}\n\n"
-        "Also write the Facebook caption: 1 or 2 short sentences (at most 25 words) that add to the text without "
-        "repeating it, and end with an easy question or a 'tag someone who...' that invites comments.\n"
-        'Return JSON: {"lines": ["...", "..."], "caption": "..."}'
-    )
+    feedback = ""
     for attempt in range(3):
-        out = call_json(prompt, primary_key="draft", temperature=0.95) or {}
-        lines = [str(x).strip().strip('"') for x in out.get("lines", []) if str(x).strip()]
-        caption = (out.get("caption") or "").strip().strip('"')
-        text = " ".join(lines)
-        problems = []
-        if not 2 <= len(lines) <= 6 or len(text.split()) > 45 or any(len(x.split()) > 11 for x in lines):
-            problems.append("wrong length")
-        for part in (text, caption):
-            ok, why = _style_ok(part) if part else (False, "empty")
-            if not ok:
-                problems.append(why)
-        if "#" in caption or not caption:
-            problems.append("bad caption")
-        if any(difflib.SequenceMatcher(None, lines[0].lower(), h.lower()).ratio() > 0.8 for h in recent if lines):
-            problems.append("too close to a recent reel")
-        if not problems:
-            return {"lines": lines, "caption": caption}
-        print(f"[Reels] {vibe} text attempt {attempt + 1} rejected: {', '.join(problems)}")
+        prompt = (
+            f"{_persona()}\n\n{standard()}\n\n"
+            f"You are writing the on-screen text for a short Facebook Reel with the vibe \"{v['label']}\".\n"
+            f"What to write: {v['brief']}\n\n"
+            "The text appears one line at a time over a picture and soft music, with no voice. Rules:\n"
+            "- It must meet The Quote Standard above: deep thought, simple words, understood on one read.\n"
+            f"- 2 to 5 lines, each line at most 9 words, at most {MAX_WORDS} words in total. One idea only.\n"
+            "- No emojis, no hashtags, no links, no exact years, no exclamation marks. "
+            "Not a famous quote, and not attributed to anyone.\n"
+            "- The last line is the strongest: the turn, the line people screenshot and send to someone.\n"
+            f"- Do not repeat or closely echo these recent openings:\n{avoid or '- (none)'}\n"
+            f"{feedback}\n"
+            "Write 3 different options. For each, also write the Facebook caption: 1 or 2 short sentences (at most "
+            "25 words) that add to the text without repeating it, and end with a gentle question that invites comments.\n"
+            'Return JSON: {"options": [{"lines": ["...", "..."], "caption": "..."}]}'
+        )
+        out = call_json(prompt, primary_key="draft", temperature=0.9) or {}
+        options, rejected = [], []
+        for o in (out.get("options") or [])[:3]:
+            if not isinstance(o, dict):
+                continue
+            lines = [str(x).strip().strip('"') for x in o.get("lines", []) if str(x).strip()]
+            caption = (o.get("caption") or "").strip().strip('"')
+            text = " ".join(lines)
+            problems = []
+            if not 2 <= len(lines) <= 6 or len(text.split()) > MAX_WORDS or any(len(x.split()) > 11 for x in lines):
+                problems.append("wrong length")
+            for part in (text, caption):
+                ok, why = _style_ok(part) if part else (False, "empty")
+                if not ok:
+                    problems.append(why)
+            if "#" in caption or not caption:
+                problems.append("bad caption")
+            if lines and any(difflib.SequenceMatcher(None, lines[0].lower(), h.lower()).ratio() > 0.8 for h in recent):
+                problems.append("too close to a recent reel")
+            if problems:
+                rejected.append(f"{text[:60]!r}: {', '.join(problems)}")
+            else:
+                options.append({"lines": lines, "caption": caption})
+        verdicts = judge([" ".join(o["lines"]) for o in options], _theme(vibe)) if options else []
+        if verdicts is None:
+            print(f"[Reels] {vibe}: the quote judge is unavailable; no unjudged text is used.")
+            return None
+        best = max((p for p in zip(verdicts, options) if p[0]["passed"]), key=lambda p: p[0]["average"], default=None)
+        if best:
+            print(f"[Reels] {vibe} text passed the standard ({best[0]['average']}).")
+            return best[1]
+        for verdict, o in zip(verdicts, options):
+            rejected.append(f"{' '.join(o['lines'])!r}: below the standard ({verdict['average']}) - {verdict['reason']}")
+        print(f"[Reels] {vibe} text attempt {attempt + 1} rejected:\n  " + "\n  ".join(rejected or ["no options"]))
+        feedback = "\nThese earlier tries were rejected; do better:\n" + "\n".join(f"- {r}" for r in rejected[:6]) + "\n"
     return None
 
 
@@ -223,11 +251,29 @@ def build_hashtags(vibe: str, extra: List[str], quote: bool) -> List[str]:
 
 
 def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
-    """An unused quote tagged for this vibe (data/quotes.yaml `vibes:`); untagged quotes are never used in reels."""
+    """An unused quote tagged for this vibe (data/quotes.yaml `vibes:`); untagged quotes are never used in reels.
+    Up to 5 fresh ones are judged against the quote standard and the best passing one is used. The tagged
+    library was hand-curated to the same standard, so if the judge is unavailable a random fresh one is used."""
+    from generate.quote_standard import judge, MAX_WORDS
     used = set(used_quote_ids())
-    fits = [q for q in load_quotes() if vibe in (q.get("vibes") or [])]
+    fits = [q for q in load_reel_quotes() if vibe in (q.get("vibes") or []) and len(q["text"].split()) <= MAX_WORDS]
     fresh = [q for q in fits if q["id"] not in used]
-    return random.choice(fresh) if fresh else None
+    random.shuffle(fresh)
+    # Lean on public-domain quotes (lower copyright risk); quotes without the field are the checked PD library.
+    pd_pool = [q for q in fresh if q.get("public_domain", True)]
+    if pd_pool and random.random() < float(REEL_CFG.get("public_domain_share", 0.7)):
+        fresh = pd_pool
+    batch = fresh[:5]
+    if not batch:
+        return None
+    verdicts = judge([q["text"] for q in batch], _theme(vibe))
+    if verdicts is None:
+        return batch[0]
+    best = max((p for p in zip(verdicts, batch) if p[0]["passed"]), key=lambda p: p[0]["average"], default=None)
+    for verdict, q in zip(verdicts, batch):
+        if not verdict["passed"]:
+            print(f"[Reels] Quote {q['id']} below the standard ({verdict['average']}): {verdict['reason']}")
+    return best[1] if best else None
 
 
 # ---------------------------------------------------------------- build
