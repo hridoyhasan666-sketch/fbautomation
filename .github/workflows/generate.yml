@@ -67,6 +67,8 @@ jobs:
           python main.py deliver
 
       - name: Commit and push database
+        # Save generated posts even if Telegram delivery failed; undelivered ones are retried next run.
+        if: ${{ !cancelled() }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"

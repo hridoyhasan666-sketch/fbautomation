@@ -79,18 +79,26 @@ class TelegramApprovalBot:
         common = {"chat_id": self.admin_chat_id, "caption": label, "supports_streaming": "true",
                   "width": "1080", "height": "1920"}
         path = resolve_path(post.get("reel_video_path") or "")
+        res = {"ok": False, "description": "no local file and no R2 key"}
         if path and os.path.exists(path):
-            with open(path, "rb") as video:
-                res = requests.post(f"{self.base_url}/sendVideo", data=common, files={"video": video},
-                                    timeout=180).json()
-        elif post.get("media_key"):
+            for attempt in (1, 2):
+                try:
+                    with open(path, "rb") as video:
+                        res = requests.post(f"{self.base_url}/sendVideo", data=common,
+                                            files={"video": video}, timeout=(15, 300)).json()
+                except Exception as e:
+                    res = {"ok": False, "description": f"upload error: {e}"}
+                if res.get("ok"):
+                    break
+                print(f"[Bot] Video upload attempt {attempt} failed for {post['post_id']}: {res}")
+                time.sleep(5)
+        if not res.get("ok") and post.get("media_key"):
+            # Telegram fetches the file from R2 itself, so no upload from this machine is needed.
             from storage import r2
             try:
                 res = self._api("sendVideo", data={**common, "video": r2.presigned_url(post["media_key"])})
             except r2.R2LimitError as e:
                 res = {"ok": False, "description": str(e)}
-        else:
-            res = {"ok": False, "description": "no local file and no R2 key"}
         if not res.get("ok"):
             print(f"[Bot] sendVideo failed for {post['post_id']}: {res}")
         return bool(res.get("ok"))
