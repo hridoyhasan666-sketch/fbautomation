@@ -140,6 +140,10 @@ def _ensure_tables_exist(conn: sqlite3.Connection):
         cursor.execute("ALTER TABLE posts ADD COLUMN media_key TEXT")
     if "bg_assets" not in cols:
         cursor.execute("ALTER TABLE posts ADD COLUMN bg_assets TEXT")
+    # YouTube Shorts copy of a reel (publish/youtube.py).
+    for col, kind in (("yt_video_id", "TEXT"), ("yt_uploaded_at", "TEXT"), ("yt_attempts", "INTEGER DEFAULT 0")):
+        if col not in cols:
+            cursor.execute(f"ALTER TABLE posts ADD COLUMN {col} {kind}")
 
     conn.commit()
 

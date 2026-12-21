@@ -26,6 +26,7 @@ def main():
     p_apply.add_argument("post_id")
     sub.add_parser("bot", help="Run the Telegram approval listener continuously")
     sub.add_parser("schedule", help="Schedule approved posts on Facebook at random daily slots")
+    sub.add_parser("youtube", help="Upload Facebook-scheduled reels to YouTube Shorts at the same time")
     sub.add_parser("metrics", help="Pull engagement for published posts")
     sub.add_parser("learn", help="Reweight formats from engagement")
     sub.add_parser("test-post", help="Publish one immediate test post")
@@ -68,6 +69,8 @@ def main():
             elif row and row["status"] == "approved":
                 TelegramApprovalBot().notify(
                     f"{args.post_id}: approved, but no free slot yet - it will be scheduled automatically.")
+            from publish.youtube import YouTubePublisher
+            YouTubePublisher().run_job()
 
     elif args.command == "bot":
         from bot.telegram_bot import TelegramApprovalBot
@@ -76,6 +79,10 @@ def main():
     elif args.command == "schedule":
         from publish.schedule import MetaPublisher
         print(f"[CLI] Scheduled {MetaPublisher().run_scheduling_job()} posts.")
+
+    elif args.command == "youtube":
+        from publish.youtube import YouTubePublisher
+        print(f"[CLI] Sent {YouTubePublisher().run_job()} reels to YouTube.")
 
     elif args.command == "metrics":
         from ops.metrics import MetricsHarvester

@@ -56,7 +56,8 @@ class TelegramApprovalBot:
                   if post.get("source_line") else "")
         text = (f"{html.escape(post.get('full_caption', ''))}\n\n{answer}"
                 f"<i>{html.escape(post['format'])} · {html.escape(post.get('pillar', ''))}</i>\n"
-                f"<i>Tap once - it is applied instantly and you will get the Facebook time in ~1 minute.</i>\n"
+                f"<i>Tap once - it is applied instantly and you will get the Facebook time in ~1 minute"
+                f"{' (reels also go to YouTube Shorts at the same time)' if post.get('media_type') == 'reel' else ''}.</i>\n"
                 f"<code>{post_id}</code>")
         res = self._api("sendMessage", json={
             "chat_id": self.admin_chat_id,
