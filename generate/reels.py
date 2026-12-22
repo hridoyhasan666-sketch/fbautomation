@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from utils.config import CONFIG
 from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
-from generate.quotes import load_reel_quotes, used_quote_ids, QUESTIONS
+from generate.quotes import load_reel_quotes, used_quote_ids, next_user_quote, QUESTIONS
 from render.quote_reel import render_quote_reel, render_text_reel, images_for_length
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -217,8 +217,8 @@ def write_quote_caption(q: Dict[str, Any]) -> str:
     try:
         from generate.llm import call_json
         prompt = (
-            f"{_persona()}\n\nWrite the caption for a calm Facebook Reel that shows this public-domain quote:\n"
-            f'"{q["text"]}" ({q["author"]}, {q.get("book", "")})\n\n'
+            f"{_persona()}\n\nWrite the caption for a calm Facebook Reel that shows this quote:\n"
+            f'"{q["text"]}"\n\n'
             "ONE short caption: 1 or 2 sentences, at most 28 words. Plain warm words, connect it to modern life, no "
             "emojis, no hashtags, no exclamation marks, no years, no quote marks, don't repeat the quote or name the "
             "author. End with a short, gentle question that invites comments.\n"
@@ -286,7 +286,11 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
         raise ValueError(f"Unknown reel vibe '{vibe}'")
 
     quote, text = None, None
-    if random.random() < float(VIBES[vibe].get("quote_share", 0)):
+    pick = next_user_quote()  # the owner's own picks come first (a few a day), unjudged
+    if pick and pick["vibes"][0] in VIBES:
+        quote, vibe = pick, pick["vibes"][0]
+        print(f"[Reels] Using your pick {pick['id']} ({vibe}).")
+    elif random.random() < float(VIBES[vibe].get("quote_share", 0)):
         quote = pick_vibe_quote(vibe)
     if not quote:
         text = write_vibe_text(vibe)
@@ -307,6 +311,10 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
     if quote:
         moods = [m for m in quote.get("mood", []) if m in moods] + moods
     images = pick_backgrounds(moods, n)
+    if quote and quote.get("backgrounds"):
+        # Pictures chosen for this quote go first; the vibe's folders fill any gap.
+        pinned = [p for p in quote["backgrounds"] if os.path.exists(_abs(p))]
+        images = (pinned + [p for p in images if p not in pinned])[:max(n, 1)]
     music = pick_music(vibe)
 
     post_id = f"post-{uuid.uuid4().hex[:8]}"
@@ -333,11 +341,13 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
 
     track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
     if quote:
-        book = f", {quote['book']}" + (f" ({quote['year']})" if quote.get("year") else "") if quote.get("book") else ""
-        caption = f"{write_quote_caption(quote)}\n\n— {quote['author']}{book}"
-        tags = build_hashtags(vibe, [_tag(quote["author"]), _tag(quote.get("book", ""))], quote=True)
+        # The caption never names the author: it doesn't show the quote itself (page owner, 2026-12-22).
+        caption = write_quote_caption(quote)
+        tags = build_hashtags(vibe, [], quote=True)
         hook, body, topic = quote["text"][:200], quote["text"], quote["id"]
-        note = f"{quote['author']} — {quote.get('book', '')} ({quote.get('year', '')})"
+        who = quote.get("author") or "no author shown"
+        note = f"{'Your pick · ' if quote['id'].startswith('user-') else ''}{who}" + (
+            f" — {quote['book']}" if quote.get("book") else "") + (f" ({quote['year']})" if quote.get("year") else "")
     else:
         caption = text["caption"]
         tags = build_hashtags(vibe, [], quote=False)

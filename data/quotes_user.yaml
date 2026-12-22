@@ -1,0 +1,146 @@
+# The page owner's own picks (2026-12-22). Reels use these first: up to `reels.user_quotes_per_day`
+# a day (config.yaml), in file order, each once. They skip the quote judge (the owner already chose them)
+# and the word limit.
+# author: left out where the usual attribution is doubtful, so no reel names the wrong person.
+# backgrounds: pictures chosen for this quote, used first (in order); the vibe's folders fill any gap.
+# Left out of the owner's list: three song lyrics (copyright claims on Reels/Shorts) and one party line (off theme).
+
+quotes:
+- id: user-01
+  vibes: [empowering]
+  mood: [morning, dusk]
+  backgrounds:
+    - assets/backgrounds/morning/morning_monet_impression_sunrise.jpg
+    - assets/backgrounds/golden/golden_turner_j_m_w_the_fighting_t_m_raire_tugged_to_he.jpg
+    - assets/backgrounds/dusk/dusk_caspar_david_friedrich_wanderer_above_the_sea_of.jpg
+  text: "Twenty years from now you will be more disappointed by the things that you didn't do than by the ones you did do, so throw off the bowlines, sail away from safe harbor, catch the trade winds in your sails. Explore. Dream. Discover."
+  author: H. Jackson Brown Jr.
+  book: P.S. I Love You
+  public_domain: false
+
+- id: user-02
+  vibes: [tender]
+  mood: [night, golden]
+  backgrounds:
+    - assets/backgrounds/night/night_library_candle_01.jpg
+    - assets/backgrounds/rain/rain_window_lamp_01.jpg
+  text: "Your memory feels like home to me. So whenever my mind wanders, it always finds its way back to you."
+  author: Ranata Suzuki
+  public_domain: false
+
+- id: user-03
+  vibes: [family]
+  mood: [golden, morning]
+  backgrounds:
+    - assets/backgrounds/golden/golden_hammershoi_sunshine_in_the_drawingroom_iii.jpg
+    - assets/backgrounds/morning/morning_balcony_mug_01.jpg
+  text: "I've learned that people will forget what you said, people will forget what you did, but people will never forget how you made them feel."
+  public_domain: false
+
+- id: user-04
+  vibes: [empowering]
+  mood: [daylight, night]
+  backgrounds:
+    - assets/backgrounds/daylight/daylight_vincent_van_gogh_green_field_google_art_project.jpg
+    - assets/backgrounds/night/night_vincent_van_gogh_starry_night_google_art_project.jpg
+  text: "If you hear a voice within you say \"you cannot paint,\" then by all means paint, and that voice will be silenced."
+  author: Vincent van Gogh
+  public_domain: true
+
+- id: user-05
+  vibes: [comfort]
+  mood: [golden]
+  backgrounds:
+    - assets/backgrounds/golden/golden_int_rieur_rayon_de_soleil_sur_le_sol_hammersh_i.jpg
+    - assets/backgrounds/golden/golden_hammershoi_sunshine_in_the_drawingroom_iii.jpg
+  text: "When one door of happiness closes, another opens, but often we look so long at the closed door that we do not see the one that has been opened for us."
+  author: Helen Keller
+  public_domain: true
+
+- id: user-06
+  vibes: [tender]
+  mood: [night]
+  backgrounds:
+    - assets/backgrounds/night/night_fireworks_at_ryogoku_bridge_guimet_eo1841.jpg
+    - assets/backgrounds/night/night_street_lamp_01.jpg
+  text: "When you realise you want to spend the rest of your life with somebody, you want the rest of your life to start as soon as possible."
+  author: Nora Ephron
+  book: When Harry Met Sally
+  public_domain: false
+
+- id: user-07
+  vibes: [empowering]
+  mood: [morning]
+  backgrounds:
+    - assets/backgrounds/morning/morning_friedrich_caspar_david_morning_in_the_mountains.jpg
+    - assets/backgrounds/morning/morning_monet_impression_sunrise.jpg
+  text: "The two most important days in your life are the day you are born and the day you find out why."
+  public_domain: false
+
+- id: user-08
+  vibes: [comfort]
+  mood: [rain, snow]
+  backgrounds:
+    - assets/backgrounds/rain/rain_window_lamp_01.jpg
+    - assets/backgrounds/snow/snow_vilhelm_hammersh_i_s_ndermarken_park_in_winter_g.jpg
+  text: "Have patience with everything that remains unsolved in your heart."
+  author: Rainer Maria Rilke
+  book: Letters to a Young Poet
+  public_domain: true
+
+- id: user-09
+  vibes: [reflective]
+  mood: [golden, dusk]
+  backgrounds:
+    - assets/backgrounds/golden/golden_george_inness_sunset_in_georgia_milwaukee_1890.jpg
+    - assets/backgrounds/golden/golden_amgueddfa_cymru_san_giorgio_maggiore_yn_y_gwyll.jpg
+  text: "When I stand before God at the end of my life, I would hope that I would not have a single bit of talent left and could say, I used everything you gave me."
+  author: Erma Bombeck
+  public_domain: false
+
+- id: user-10
+  vibes: [tender]
+  mood: [dusk, night]
+  backgrounds:
+    - assets/backgrounds/dusk/dusk_friedrich_two_men_contemplating_the_moon.jpg
+    - assets/backgrounds/night/night_john_atkinson_grimshaw_moonlight_on_the_lake_rou.jpg
+  text: "If there ever comes a day when we can't be together, keep me in your heart. I'll stay there forever."
+  public_domain: false
+
+- id: user-11
+  vibes: [empowering]
+  mood: [morning]
+  backgrounds:
+    - assets/backgrounds/morning/morning_seaside_bicycle_01.jpg
+    - assets/backgrounds/morning/morning_railway_crossing_01.jpg
+  text: "Stay true to yourself, yet always be open to learn. Work hard, and never give up on your dreams, even when nobody else believes they can come true but you."
+  author: Roy T. Bennett
+  book: The Light in the Heart
+  public_domain: false
+
+- id: user-12
+  vibes: [reflective]
+  mood: [rain, night]
+  backgrounds:
+    - assets/backgrounds/rain/rain_claude_monet_waterloo_bridge_london_at_sunset_19.jpg
+    - assets/backgrounds/night/night_street_lamp_01.jpg
+  text: "Love is hard to find, hard to keep, and hard to forget."
+  public_domain: false
+
+- id: user-13
+  vibes: [empowering]
+  mood: [dusk, morning]
+  backgrounds:
+    - assets/backgrounds/dusk/dusk_caspar_david_friedrich_wanderer_above_the_sea_of.jpg
+    - assets/backgrounds/morning/morning_friedrich_morning_mist_in_the_mountains.jpg
+  text: "The only person you are destined to become is the person you decide to be."
+  public_domain: false
+
+- id: user-14
+  vibes: [comfort]
+  mood: [morning, night]
+  backgrounds:
+    - assets/backgrounds/night/night_august_piepenhagen_romantische_mondlandschaft_mi.jpg
+    - assets/backgrounds/morning/morning_friedrich_morning_mist_in_the_mountains.jpg
+  text: "Sadness flies on the wings of the morning, and out of the heart of darkness comes the light."
+  public_domain: false

@@ -607,7 +607,9 @@ def plan_segments(quote: Dict, n_images: int, reveal: bool = True, max_words: in
     n_images = max(1, min(n_images, len(lines)))
     per = len(lines) / n_images
     segs = [{"img": min(int(i / per), n_images - 1), "text": ln, "say": ln} for i, ln in enumerate(lines)]
-    if reveal:
+    if reveal and not quote.get("author"):
+        segs[-1]["pause"] = 2.4  # no author to credit: just let the last line breathe
+    elif reveal:
         segs[-1]["pause"] = 1.6
         segs.append({"img": n_images - 1, "text": f"— {quote['author']}", "sub": quote.get("book", ""),
                      "say": f"{quote['author']}."})

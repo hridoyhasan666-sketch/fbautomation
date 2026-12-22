@@ -18,6 +18,7 @@ QUOTES_PATH = os.path.join(BASE_DIR, "data", "quotes.yaml")
 # Reel-only quotes curated from a large quote dataset against prompts/quote_standard.md. Kept apart from the
 # checked public-domain library: they are never used on guess-the-quote cards.
 REEL_QUOTES_PATH = os.path.join(BASE_DIR, "data", "quotes_reels.yaml")
+USER_QUOTES_PATH = os.path.join(BASE_DIR, "data", "quotes_user.yaml")
 
 QUESTIONS = {
     "writer": [
@@ -47,6 +48,30 @@ def load_reel_quotes() -> List[Dict[str, Any]]:
         with open(REEL_QUOTES_PATH, encoding="utf-8") as f:
             quotes += (yaml.safe_load(f) or {}).get("quotes", [])
     return quotes
+
+
+def load_user_quotes() -> List[Dict[str, Any]]:
+    """The page owner's own picks (data/quotes_user.yaml), in file order."""
+    if not os.path.exists(USER_QUOTES_PATH):
+        return []
+    with open(USER_QUOTES_PATH, encoding="utf-8") as f:
+        return [q for q in (yaml.safe_load(f) or {}).get("quotes", []) if q.get("text") and q.get("vibes")]
+
+
+def next_user_quote() -> Optional[Dict[str, Any]]:
+    """The next owner's pick never made into a post (rejected ones are not offered again),
+    or None when all are used or today's share (reels.user_quotes_per_day) is already made."""
+    picks = load_user_quotes()
+    if not picks:
+        return None
+    per_day = int(CONFIG.get("reels", {}).get("user_quotes_per_day", 2))
+    with get_connection() as conn:
+        made = {r["topic"] for r in conn.execute("SELECT topic FROM posts WHERE topic LIKE 'user-%'")}
+        today = conn.execute("SELECT COUNT(*) FROM posts WHERE topic LIKE 'user-%' "
+                             "AND date(created_at) = date('now')").fetchone()[0]
+    if today >= per_day:
+        return None
+    return next((q for q in picks if q["id"] not in made), None)
 
 
 def used_quote_ids() -> List[str]:
