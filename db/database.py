@@ -144,6 +144,10 @@ def _ensure_tables_exist(conn: sqlite3.Connection):
     for col, kind in (("yt_video_id", "TEXT"), ("yt_uploaded_at", "TEXT"), ("yt_attempts", "INTEGER DEFAULT 0")):
         if col not in cols:
             cursor.execute(f"ALTER TABLE posts ADD COLUMN {col} {kind}")
+    # The reel's video message in Telegram, and when both its messages were cleaned up (bot/telegram_bot.py).
+    for col, kind in (("telegram_video_id", "INTEGER"), ("telegram_cleaned_at", "TEXT")):
+        if col not in cols:
+            cursor.execute(f"ALTER TABLE posts ADD COLUMN {col} {kind}")
 
     conn.commit()
 
@@ -279,6 +283,26 @@ def get_post_status(post_id: str, db_path: str = DEFAULT_DB_PATH) -> Optional[st
 def set_telegram_message_id(post_id: str, message_id: int, db_path: str = DEFAULT_DB_PATH):
     with get_connection(db_path) as conn:
         conn.execute("UPDATE posts SET telegram_message_id = ? WHERE post_id = ?", (message_id, post_id))
+        conn.commit()
+
+def set_telegram_video_id(post_id: str, message_id: int, db_path: str = DEFAULT_DB_PATH):
+    with get_connection(db_path) as conn:
+        conn.execute("UPDATE posts SET telegram_video_id = ? WHERE post_id = ?", (message_id, post_id))
+        conn.commit()
+
+def get_reels_to_clean_up(db_path: str = DEFAULT_DB_PATH) -> List[Dict[str, Any]]:
+    """Reels already on both Facebook and YouTube whose Telegram messages are still there and young enough
+    to delete: Telegram refuses bots after 48 hours (47 here, to be safe)."""
+    with get_connection(db_path) as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM posts WHERE media_type = 'reel' AND status IN ('scheduled', 'published') "
+            "AND fb_post_id IS NOT NULL AND yt_video_id IS NOT NULL AND telegram_message_id IS NOT NULL "
+            "AND telegram_video_id IS NOT NULL AND telegram_cleaned_at IS NULL "
+            "AND created_at > datetime('now', '-47 hours')").fetchall()]
+
+def mark_telegram_cleaned(post_id: str, db_path: str = DEFAULT_DB_PATH):
+    with get_connection(db_path) as conn:
+        conn.execute("UPDATE posts SET telegram_cleaned_at = CURRENT_TIMESTAMP WHERE post_id = ?", (post_id,))
         conn.commit()
 
 def get_scheduled_publish_times(db_path: str = DEFAULT_DB_PATH) -> List[int]:

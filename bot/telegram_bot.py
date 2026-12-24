@@ -14,7 +14,8 @@ import time
 import requests
 from typing import Optional, Dict, Any
 from utils.config import TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID
-from db.database import get_pending_delivery_posts, update_post_status, get_post_status, set_telegram_message_id
+from db.database import (get_pending_delivery_posts, update_post_status, get_post_status, set_telegram_message_id,
+                         set_telegram_video_id, get_reels_to_clean_up, mark_telegram_cleaned)
 from render.card import resolve_path
 
 TELEGRAM_API_BASE = "https://api.telegram.org/bot"
@@ -102,7 +103,27 @@ class TelegramApprovalBot:
                 res = {"ok": False, "description": str(e)}
         if not res.get("ok"):
             print(f"[Bot] sendVideo failed for {post['post_id']}: {res}")
-        return bool(res.get("ok"))
+            return False
+        set_telegram_video_id(post["post_id"], res["result"]["message_id"])
+        return True
+
+    def clean_up_posted_reels(self) -> int:
+        """Deletes the video and text messages of reels that are on both Facebook and YouTube."""
+        if not self.is_configured():
+            return 0
+        cleaned = 0
+        for p in get_reels_to_clean_up():
+            res = self._api("deleteMessages", json={
+                "chat_id": self.admin_chat_id,
+                "message_ids": [int(p["telegram_video_id"]), int(p["telegram_message_id"])]})
+            if res.get("ok"):
+                mark_telegram_cleaned(p["post_id"])
+                cleaned += 1
+            else:
+                print(f"[Bot] Could not delete the messages of {p['post_id']}: {res.get('description')}")
+        if cleaned:
+            print(f"[Bot] Removed {cleaned} posted reel(s) from the Telegram chat.")
+        return cleaned
 
     def deliver_all_pending(self) -> int:
         if not self.is_configured():

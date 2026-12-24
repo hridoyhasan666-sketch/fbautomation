@@ -71,6 +71,7 @@ def main():
                     f"{args.post_id}: approved, but no free slot yet - it will be scheduled automatically.")
             from publish.youtube import YouTubePublisher
             YouTubePublisher().run_job()
+            TelegramApprovalBot().clean_up_posted_reels()
 
     elif args.command == "bot":
         from bot.telegram_bot import TelegramApprovalBot
@@ -83,6 +84,8 @@ def main():
     elif args.command == "youtube":
         from publish.youtube import YouTubePublisher
         print(f"[CLI] Sent {YouTubePublisher().run_job()} reels to YouTube.")
+        from bot.telegram_bot import TelegramApprovalBot
+        TelegramApprovalBot().clean_up_posted_reels()
 
     elif args.command == "metrics":
         from ops.metrics import MetricsHarvester
