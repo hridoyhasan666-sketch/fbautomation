@@ -61,6 +61,10 @@ reels:
   output_dir: "data/rendered_reels"
   max_images: 3
   user_quotes_per_day: 2       # the owner's picks (data/quotes_user.yaml) mixed into each day's reels
+  letters:                     # "To the one who..." letters by the page owner (data/letters.yaml)
+    per_day: 1                 # they take one of the day's daily_count reels; 0 = off
+    question: "Who should the next letter be for?"   # ends every letter's caption
+    pace: { read_base: 0.9, read_per_word: 0.27, line_pause: 0.2, sentence_pause: 0.5, tail: 1.4, zoom: 1.08 }
   picture_cooldown: 4          # a picture rests for this many reels before it is used again, when others fit
   painting_share: 0.25         # share of reels on classic paintings; the rest use the page's illustrations
   public_domain_share: 0.7     # share of quote reels that use a public-domain quote when one is free (copyright risk)

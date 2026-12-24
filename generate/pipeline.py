@@ -36,6 +36,14 @@ class StoryPipeline:
         return random.choice(fresh or all_topics)
 
     def generate_single_slot(self, format_name: Optional[str] = None, max_attempts: int = 3) -> Optional[Dict[str, Any]]:
+        if format_name in (None, "reel_letter"):
+            from generate.reels import next_letter, generate_letter_reel
+            letter = next_letter()
+            if letter:
+                return generate_letter_reel(letter)
+            if format_name:
+                print("[Pipeline] No letter to make: all used, or today's is done.")
+                return None
         for attempt in range(1, max_attempts + 1):
             fmt = format_name or self.pick_format()
             if fmt == "guess_quote":

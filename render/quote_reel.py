@@ -366,23 +366,25 @@ def caption_scrim(src: Image.Image) -> float:
 
 
 def text_layer(text: str, font_size: int = 58, max_width: int = 860, center_y: float = 0.5,
-               sub: str = "", scrim: float = 0.4) -> Image.Image:
+               sub: str = "", scrim: float = 0.4, script: bool = False) -> Image.Image:
     """RGBA layer: caption with a soft dark haze behind it, a dark halo and outline, and an optional
-    small attribution line. The haze (scrim, 0-1) keeps white text readable on bright pictures."""
+    small attribution line. The haze (scrim, 0-1) keeps white text readable on bright pictures.
+    script: the signature font, not in capitals (the "Sincerely yours" that ends a letter)."""
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    font = ImageFont.truetype(CAPTION_FONT, font_size)
-    lines = balanced_lines(text.upper(), font, max_width, d) if text else []
+    font = ImageFont.truetype(WATERMARK_FONT if script else CAPTION_FONT, font_size)
+    lines = balanced_lines(text if script else text.upper(), font, max_width, d) if text else []
     lh = int(font_size * 1.18)
     y0 = int(H * center_y - len(lines) * lh / 2)
-    sf = ImageFont.truetype(CAPTION_FONT, int(font_size * 0.62))
+    sub_size = min(int(font_size * 0.62), 44)
+    sf = ImageFont.truetype(CAPTION_FONT, sub_size)
     sub_y = y0 + len(lines) * lh + 26
     if not lines and not sub:
         return layer
 
     # Haze: a wide, very soft dark band behind the whole text block.
     top = y0 - 40
-    bottom = (sub_y + int(font_size * 0.62) + 30) if sub else (y0 + len(lines) * lh + 30)
+    bottom = (sub_y + sub_size + 30) if sub else (y0 + len(lines) * lh + 30)
     widest = max([d.textlength(ln, font=font) for ln in lines] +
                  ([d.textlength(sub.upper(), font=sf)] if sub else []))
     haze = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -426,6 +428,8 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     images:   image paths.
     segments: [{"img": index into images, "text": caption, "say": spoken line ("" = silent), "sub": ""}]
     Each segment's caption is on screen exactly while its line is spoken (plus a calm pause).
+    Optional per segment: "size" (font size), "script" (signature font), "instant" (no fade-in, so the
+    very first frame already shows the words), "hide_watermark".
     """
     o = {**DEFAULTS, **{k: v for k, v in opts.items() if v is not None}}
     ff = ffmpeg_exe()
@@ -511,7 +515,9 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
             if seg["img"] != cur_img:
                 cur_img, img_pos = seg["img"], 0
                 src = load_cover(images[cur_img], grade=grade)
-            caption = Overlay(text_layer(seg.get("text", ""), sub=seg.get("sub", ""), scrim=caption_scrim(src)))
+            caption = Overlay(text_layer(seg.get("text", ""), font_size=int(seg.get("size") or 58),
+                                         sub=seg.get("sub", ""), scrim=caption_scrim(src),
+                                         script=bool(seg.get("script"))))
             last_seg = si == len(segments) - 1
             img_total = img_frames[cur_img]
             for f in range(n):
@@ -528,11 +534,12 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
                 particles.draw(img, tt, 1 / FPS)
                 img += grains[int(rng.integers(len(grains)))]
                 # Caption eases in as the line starts and out before the next one.
-                a = min(1.0, f / fade_in)
+                a = 1.0 if seg.get("instant") else min(1.0, f / fade_in)
                 if not last_seg:
                     a = min(a, (n - 1 - f) / fade_out)
                 caption.blend(img, a)
-                watermark.blend(img)
+                if not seg.get("hide_watermark"):
+                    watermark.blend(img)
                 np.clip(img, 0, 255, out=img)
                 proc.stdin.write(img.astype(np.uint8).tobytes())
                 frame_no += 1
@@ -644,6 +651,24 @@ def render_text_reel(lines: List[str], images: List[str], out_path: str, music: 
     segs = [{"img": min(int(i / per), n - 1), "text": ln, "say": ln} for i, ln in enumerate(lines)]
     return _render(images[:n], segs, out_path, dict(options or {}), music=music,
                    seed=seed if seed is not None else zlib.crc32(" ".join(lines).encode()) % 10_000)
+
+
+def render_letter_reel(letter: Dict, number: int, images: List[str], out_path: str, music: Optional[str] = None,
+                       options: Optional[Dict] = None, seed: Optional[int] = None) -> Dict:
+    """
+    Renders one "Sincerely Yours" letter (data/letters.yaml): a big "To the one who..." that is there from the
+    first frame, the letter line by line, then the signature.
+    """
+    body = [ln.strip() for ln in letter["lines"] if ln.strip()]
+    n = max(1, min(len(images), len(body) + 1))
+    per = (len(body) + 1) / n
+    segs = [{"img": 0, "text": letter["to"], "sub": f"Letter No. {number}", "size": 96, "instant": True, "pause": 0.6}]
+    segs += [{"img": min(int((i + 1) / per), n - 1), "text": ln, "size": 66} for i, ln in enumerate(body)]
+    segs.append({"img": n - 1, "text": "Sincerely yours", "sub": "another letter soon", "size": 124, "script": True,
+                 "hide_watermark": True})
+    opts = {**(options or {}), "lead_in": 0.0}
+    return _render(images[:n], segs, out_path, opts, music=music,
+                   seed=seed if seed is not None else zlib.crc32(letter["to"].encode()) % 10_000)
 
 
 def build_reel(spec: Dict, out_path: str) -> Dict:

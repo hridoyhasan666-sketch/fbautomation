@@ -1,0 +1,119 @@
+# "Sincerely Yours" letters: the page owner's own words (2026-12-25). Use them exactly as written.
+# One letter a day goes into the daily reels (config reels.letters), in file order, each once; a rejected letter is
+# not offered again. The number shown on screen is the number in the id.
+# to = the big opening line; lines = the letter, one entry per screen (split only so it fits; never reworded).
+# vibes = which hashtags it gets (config reel_vibes); picture = the background.
+# Style for new letters (page owner): someone speaking from experience, not giving advice. Don't end every letter
+# with a motivational punchline, it makes the series predictable. Mix three kinds of endings:
+#   comfort:    "I hope someone takes care of you without you having to ask."
+#   realisation: "You can be a good person and still disappoint someone sometimes."
+#   connection: "Funny how home can make you feel close, even from miles away."
+# They are not run through the quote judge or its 29-word limit.
+
+letters:
+- id: letter-01
+  to: "To the one who still checks their phone at night…"
+  lines:
+    - "You probably know there won't be a message."
+    - "But somehow, you still check."
+    - "I hope one day you stop waiting for someone to remember you,"
+    - "and start giving yourself the rest you've been missing."
+  vibes: [reflective]
+  picture: assets/backgrounds/rain/rain_window_lamp_01.jpg
+
+- id: letter-02
+  to: "To the one who hasn't called home in a while…"
+  lines:
+    - "Call them."
+    - "Even if you don't have anything special to say."
+    - "They'll probably ask if you've eaten, complain that you don't call enough,"
+    - "and tell you to take care."
+    - "Funny how home can make you feel close, even from miles away."
+  vibes: [family]
+  picture: assets/backgrounds/dusk/dusk_empty_swing_01.jpg
+
+- id: letter-03
+  to: "To the one who feels like everyone is moving ahead…"
+  lines:
+    - "You open social media and somehow everyone seems to be doing better."
+    - "Better jobs. Better lives. Bigger plans."
+    - "But you don't see their difficult days either."
+    - "Please don't judge your whole life by someone else's best moments."
+  vibes: [empowering]
+  picture: assets/backgrounds/morning/morning_railway_crossing_01.jpg
+
+- id: letter-04
+  to: "To the one who always says, \"I'm fine\"…"
+  lines:
+    - "You're always there when someone needs to talk."
+    - "You listen, you check in, you remember the little things."
+    - "But when was the last time someone asked how you're doing"
+    - "and actually waited for the answer?"
+    - "I hope you get that kind of care, too."
+  vibes: [comfort]
+  picture: assets/backgrounds/night/night_street_lamp_01.jpg
+
+- id: letter-05
+  to: "To the one who never got an explanation…"
+  lines:
+    - "I know you've gone over that last conversation a hundred times."
+    - "Wondering what you said. What you missed. What you could have done differently."
+    - "Maybe you'll never get an answer."
+    - "But please don't spend the rest of your life blaming yourself"
+    - "for someone else's decision to leave."
+  vibes: [reflective]
+  picture: assets/backgrounds/dusk/dusk_couple_train_platform_01.jpg
+
+- id: letter-06
+  to: "To the one who misses someone they can't call anymore…"
+  lines:
+    - "Sometimes something funny happens, and for a second,"
+    - "you forget they're not there to hear about it."
+    - "Then you remember."
+    - "I hope you never feel silly for still talking to them in your thoughts."
+    - "Some people remain part of our everyday lives, even when they're no longer here."
+  vibes: [family]
+  picture: assets/backgrounds/daylight/daylight_sunlit_chair_01.jpg
+
+- id: letter-07
+  to: "To the one who gave more than they received…"
+  lines:
+    - "You remember the little things."
+    - "Their favourite food. Their difficult days. The things they never told anyone else."
+    - "Don't let one person make you feel embarrassed about having such a big heart."
+    - "Just remember that you deserve the same kind of love you keep giving away."
+  vibes: [reflective]
+  picture: assets/backgrounds/dusk/dusk_cliff_sea_01.jpg
+
+- id: letter-08
+  to: "To the one who has to start again…"
+  lines:
+    - "I know you didn't imagine your life turning out this way."
+    - "Starting again wasn't part of the plan."
+    - "But look at you. Still trying, even after everything."
+    - "Maybe this isn't where you wanted to be,"
+    - "but it doesn't mean your story has gone wrong."
+  vibes: [empowering]
+  picture: assets/backgrounds/daylight/daylight_meadow_path_01.jpg
+
+- id: letter-09
+  to: "To the one everyone depends on…"
+  lines:
+    - "I wonder if people realise how tired you get."
+    - "You're the one who figures things out, makes things work,"
+    - "and tells everyone it'll be okay."
+    - "But you don't always have to be that person."
+    - "I hope someone takes care of you without you having to ask."
+  vibes: [comfort]
+  picture: assets/backgrounds/night/night_lake_campfire_01.jpg
+
+- id: letter-10
+  to: "To the one who apologises for everything…"
+  lines:
+    - "You say sorry when you're tired."
+    - "When you need a little time alone."
+    - "When you can't be there for everyone."
+    - "You know, you can be a good person and still disappoint someone sometimes."
+    - "You don't have to feel guilty for being human."
+  vibes: [empowering]
+  picture: assets/backgrounds/dusk/dusk_ferry_deck_01.jpg

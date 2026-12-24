@@ -25,7 +25,7 @@ import yaml
 from utils.config import CONFIG
 from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
 from generate.quotes import load_reel_quotes, used_quote_ids, next_user_quote, QUESTIONS
-from render.quote_reel import render_quote_reel, render_text_reel, images_for_length
+from render.quote_reel import render_letter_reel, render_quote_reel, render_text_reel, images_for_length
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REEL_CFG = CONFIG.get("reels", {})
@@ -306,6 +306,84 @@ def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- build
 
+def _store_video(post_id: str, out: str) -> Tuple[bool, Optional[str]]:
+    """Uploads the video to R2. Returns (ok, key); the key is None when R2 isn't set up (local runs)."""
+    from storage import r2
+    if not r2.is_configured():
+        return True, None
+    try:
+        return True, r2.upload(out, f"reels/{post_id}.mp4")
+    except r2.R2LimitError as e:
+        # Free-tier guard tripped: make no reel rather than risk any R2 charge.
+        print(f"[Reels] {e} No reel made.")
+        os.remove(out)
+        from bot.telegram_bot import TelegramApprovalBot
+        TelegramApprovalBot().notify(f"⚠️ Reel not made: {e} Nothing was uploaded, so nothing is charged.")
+        return False, None
+
+
+def load_letters() -> List[Dict[str, Any]]:
+    """The page owner's letters (data/letters.yaml), in file order."""
+    try:
+        with open(_abs("data/letters.yaml"), encoding="utf-8") as f:
+            return [x for x in (yaml.safe_load(f) or {}).get("letters", []) if x.get("to") and x.get("lines")]
+    except OSError:
+        return []
+
+
+def next_letter() -> Optional[Dict[str, Any]]:
+    """The next letter never made into a reel (rejected ones are not offered again), or None when all are
+    used or today's share (reels.letters.per_day) is already made."""
+    per_day = int((REEL_CFG.get("letters") or {}).get("per_day", 0))
+    if per_day <= 0:
+        return None
+    with get_connection() as conn:
+        made = {r["topic"] for r in conn.execute("SELECT topic FROM posts WHERE format = 'reel_letter'")}
+        today = conn.execute("SELECT COUNT(*) FROM posts WHERE format = 'reel_letter' "
+                             "AND date(created_at) = date('now')").fetchone()[0]
+    if today >= per_day:
+        return None
+    return next((x for x in load_letters() if x["id"] not in made), None)
+
+
+def generate_letter_reel(letter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """One "Sincerely Yours" letter, word for word, on its own picture. Waits for approval like any reel."""
+    from storage import r2
+    if os.getenv("GITHUB_ACTIONS") == "true" and not r2.is_configured():
+        raise RuntimeError("R2 secrets are missing: reels can't be stored for the approval run.")
+    cfg = REEL_CFG.get("letters") or {}
+    vibe = (letter.get("vibes") or ["reflective"])[0]
+    v = VIBES[vibe]
+    number = int(letter["id"].rsplit("-", 1)[1])
+    left = len(load_letters()) - 1 - [x["id"] for x in load_letters()].index(letter["id"])
+    picture = letter.get("picture")
+    if not picture or not os.path.exists(_abs(picture)):
+        picture = pick_backgrounds(list(v.get("backgrounds", [])), 1, kind="illustration", vibe=vibe)[0]
+    music = pick_music(vibe)
+    post_id = f"post-{uuid.uuid4().hex[:8]}"
+    out = _abs(os.path.join(REEL_CFG.get("output_dir", "data/rendered_reels"), f"reel_{post_id}.mp4"))
+    info = render_letter_reel(letter, number, [_abs(picture)], out, music=_abs(music) if music else None,
+                              options={**REEL_CFG.get("render", {}), **(cfg.get("pace") or {})})
+    ok, media_key = _store_video(post_id, out)
+    if not ok:
+        return None
+    track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
+    caption = f"Letter No. {number}, for anyone who needs it.\n\n{cfg.get('question', '')}".strip()
+    record = {
+        "post_id": post_id, "seed_id": "letters", "candidate_id": letter["id"], "format": "reel_letter",
+        "pillar": vibe, "topic": letter["id"], "selected_hook": letter["to"],
+        "body": "\n".join([letter["to"]] + letter["lines"]),
+        "source_line": f"Your letter No. {number} ({left} left after this) · music: {track}",
+        "full_caption": f"{caption}\n\n{' '.join(build_hashtags(vibe, [], quote=False))}",
+        "card_image_path": "", "reel_video_path": _rel(out), "media_type": "reel", "media_key": media_key,
+        "bg_assets": picture, "status": "pending_approval",
+    }
+    save_post(record)
+    add_hook_to_history(letter["to"])
+    print(f"[Reels] Created {post_id} [letter {number}] over {picture} ({info['seconds']}s); {left} letters left.")
+    return record
+
+
 def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
     from storage import r2
     if os.getenv("GITHUB_ACTIONS") == "true" and not r2.is_configured():
@@ -353,17 +431,9 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
                                 music=_abs(music) if music else None, options=options)
     used = images[:info.get("images", len(images))]
 
-    media_key = None
-    if r2.is_configured():
-        try:
-            media_key = r2.upload(out, f"reels/{post_id}.mp4")
-        except r2.R2LimitError as e:
-            # Free-tier guard tripped: make no reel rather than risk any R2 charge.
-            print(f"[Reels] {e} No reel made.")
-            os.remove(out)
-            from bot.telegram_bot import TelegramApprovalBot
-            TelegramApprovalBot().notify(f"⚠️ Reel not made: {e} Nothing was uploaded, so nothing is charged.")
-            return None
+    ok, media_key = _store_video(post_id, out)
+    if not ok:
+        return None
 
     track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
     if quote:
