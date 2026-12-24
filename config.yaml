@@ -21,14 +21,14 @@ meta:
   graph_api_version: "v21.0"
   posts_per_day: 5
   # Each post lands at a random minute inside one of these UTC windows (one post per window per day).
-  # 10-12 UTC = UK late morning; 13-15 = US East morning / UK afternoon; 16-18 = US midday / UK evening;
-  # 19-21 = US afternoon / UK late evening; 22-24 = US East evening.
+  # Chosen 2026-12-25 for people in the US and Europe (winter times; US East = UTC-5, Central Europe = UTC+1).
+  # End times are kept short enough that min_gap_hours always leaves room in the next window.
   daily_posting_windows_utc:
-    - { start: 10, end: 12 }
-    - { start: 13, end: 15 }
-    - { start: 16, end: 18 }
-    - { start: 19, end: 21 }
-    - { start: 22, end: 24 }
+    - { start: 1, end: 3 }        # US East 8-10 pm, US West 5-7 pm (evening)
+    - { start: 12, end: 14 }      # US East 7-9 am, Europe lunch
+    - { start: 17, end: 18.5 }    # US East lunch, Europe 6-7:30 pm (evening)
+    - { start: 20, end: 21.5 }    # US East 3-4:30 pm, UK 8-9:30 pm, Europe 9-10:30 pm
+    - { start: 22, end: 24 }      # US East 5-7 pm (after work)
   min_gap_hours: 2
   # Only fill this many days ahead, so posts aren't burned all at once.
   schedule_days_ahead: 3
