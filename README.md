@@ -12,7 +12,7 @@ original posts comparing how people lived ~100 years ago with how we live now.
 | ~hourly | `schedule.yml` | Backup: schedules any approved post still waiting (and reads taps if the worker is off) |
 | Sun 18:00 | `learn.yml` | Pulls engagement, shifts format mix toward what performs |
 
-Scheduling rules (`config.yaml → meta`): max **3 posts/day**, one per window
+Scheduling rules (`config.yaml → meta`): max **5 posts/day**, one per window
 (1–3, 12–14, 17–18:30, 20–21:30, 22–24 UTC), random minute, at least 2h apart. Slots already taken are read from
 both the database and Facebook's own scheduled-post list, so posts never stack.
 
