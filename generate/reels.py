@@ -4,7 +4,8 @@ Reels by vibe. Each reel has one vibe (config.yaml -> reel_vibes), and everythin
     time) a checked public-domain quote from data/quotes.yaml tagged with that vibe. Either way it must
     pass the quote standard (prompts/quote_standard.md, judged in generate/quote_standard.py);
   - music: a copyright-free track from assets/audio/<vibe>/;
-  - pictures: 1-3 no-face backgrounds from the vibe's mood folders, least recently used first;
+  - pictures: 1-3 no-face backgrounds that suit the vibe (assets/backgrounds/labels.yaml), from the quote's
+    own mood folders first, then the vibe's;
   - pace: how long captions stay, how fast pictures zoom and dissolve.
 If Gemini fails, the reel falls back to a classic quote with the reflective or cozy vibe: never filler text.
 
@@ -18,6 +19,8 @@ import random
 import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+
+import yaml
 
 from utils.config import CONFIG
 from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
@@ -51,12 +54,13 @@ def list_backgrounds(mood: Optional[str] = None) -> List[str]:
     return out
 
 
-def _recent_assets(column: str) -> List[str]:
+def _recent_reel_pictures() -> List[List[str]]:
+    """The pictures of each recent reel, newest reel first (rejected reels don't count)."""
     with get_connection() as conn:
         rows = conn.execute(
-            f"SELECT {column} FROM posts WHERE media_type = 'reel' AND {column} IS NOT NULL "
+            "SELECT bg_assets FROM posts WHERE media_type = 'reel' AND bg_assets IS NOT NULL "
             "AND status != 'rejected' ORDER BY created_at DESC LIMIT 200").fetchall()
-    return [b for r in rows for b in (r[column] or "").split(",") if b]
+    return [[b for b in (r["bg_assets"] or "").split(",") if b] for r in rows]
 
 
 def _least_recent(pool: List[str], recent: List[str], rank: Optional[Dict[str, int]] = None) -> List[str]:
@@ -80,27 +84,51 @@ def painting_paths() -> set:
     return {f"{rel_root}/{m}" for m in re.findall(r"^\| `([^`]+)` \|", text, flags=re.M)}
 
 
-def pick_backgrounds(moods: List[str], n: int, kind: Optional[str] = None) -> List[str]:
-    """Up to n pictures from the mood folders (in order of preference), least recently used first.
+def picture_labels() -> Dict[str, List[str]]:
+    """File name -> the reel types an illustration suits (assets/backgrounds/labels.yaml)."""
+    path = os.path.join(_abs(REEL_CFG.get("backgrounds_dir", "assets/backgrounds")), "labels.yaml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except OSError:
+        return {}
+
+
+def pick_backgrounds(moods: List[str], n: int, kind: Optional[str] = None, vibe: Optional[str] = None,
+                     quote_moods: Optional[List[str]] = None) -> List[str]:
+    """Up to n pictures that suit the reel. In order of importance:
+      1. what is in the picture suits the vibe (labels.yaml; unlabelled pictures suit any vibe);
+      2. it wasn't in the last few reels (reels.picture_cooldown);
+      3. it is from the quote's own mood folders (quote_moods), then from the vibe's folders (moods);
+      4. least recently used first.
     Each reel uses one kind: illustrations, or (painting_share of the time) classic paintings;
-    when the chosen kind has nothing for these moods, the other kind is used."""
-    pool, rank = [], {}
-    for i, m in enumerate(moods):
+    when the chosen kind has nothing suitable in these folders, the other kind is used."""
+    own = list(quote_moods or [])
+    rank: Dict[str, int] = {}
+    for i, m in enumerate(own + [m for m in moods if m not in own]):
         for p in list_backgrounds(m):
-            if p not in rank:
-                rank[p] = i
-                pool.append(p)
+            rank.setdefault(p, i)
+    labels = picture_labels()
+
+    def suits(p: str) -> bool:
+        allowed = labels.get(os.path.basename(p))
+        return not vibe or allowed is None or vibe in allowed
+
+    pool = [p for p in rank if suits(p)]
     if not pool:
-        pool = list_backgrounds()
-        if pool:
-            print(f"[Reels] No backgrounds for moods {moods}; using any folder. Add some to assets/backgrounds/.")
+        print(f"[Reels] No suitable backgrounds for moods {own + list(moods)}; using any folder.")
+        pool = [p for p in list_backgrounds() if suits(p)] or list_backgrounds()
     if not pool:
         raise RuntimeError("No background images in assets/backgrounds/. Add some before making reels.")
     paintings = painting_paths()
     want_painting = (kind == "painting") if kind else random.random() < float(REEL_CFG.get("painting_share", 0.25))
-    kind = [p for p in pool if (p in paintings) == want_painting]
-    pool = kind or pool
-    return _least_recent(pool, _recent_assets("bg_assets"), rank)[:max(1, min(n, len(pool)))]
+    pool = [p for p in pool if (p in paintings) == want_painting] or pool
+
+    reels = _recent_reel_pictures()
+    just_used = {p for reel in reels[:int(REEL_CFG.get("picture_cooldown", 4))] for p in reel}
+    ordered = _least_recent(pool, [p for reel in reels for p in reel], rank)
+    ordered.sort(key=lambda p: (p in just_used, rank.get(p, len(rank)) >= len(own)))  # stable: keeps the order above
+    return ordered[:max(1, n)]
 
 
 def pick_music(vibe: str) -> Optional[str]:
@@ -308,9 +336,7 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
     words = len((quote["text"] if quote else " ".join(text["lines"])).split())
     n = images_for_length(words, int(REEL_CFG.get("max_images", 3)))
     moods = list(v.get("backgrounds", []))
-    if quote:
-        moods = [m for m in quote.get("mood", []) if m in moods] + moods
-    images = pick_backgrounds(moods, n)
+    images = pick_backgrounds(moods, n, vibe=vibe, quote_moods=(quote or {}).get("mood"))
     if quote and quote.get("backgrounds"):
         # Pictures chosen for this quote go first; the vibe's folders fill any gap.
         pinned = [p for p in quote["backgrounds"] if os.path.exists(_abs(p))]

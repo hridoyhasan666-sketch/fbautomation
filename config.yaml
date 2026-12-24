@@ -61,6 +61,7 @@ reels:
   output_dir: "data/rendered_reels"
   max_images: 3
   user_quotes_per_day: 2       # the owner's picks (data/quotes_user.yaml) mixed into each day's reels
+  picture_cooldown: 4          # a picture rests for this many reels before it is used again, when others fit
   painting_share: 0.25         # share of reels on classic paintings; the rest use the page's illustrations
   public_domain_share: 0.7     # share of quote reels that use a public-domain quote when one is free (copyright risk)
   # Caption = a short line in the persona voice (Gemini) + "— Author, Book (Year)" + hashtags:

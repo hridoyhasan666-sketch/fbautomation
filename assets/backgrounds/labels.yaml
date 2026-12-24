@@ -1,0 +1,39 @@
+# Which reel types (config.yaml -> reel_vibes) each illustration suits, judged by what is in the picture.
+# A labelled picture is only used for the types listed here. A picture with no label, and every classic
+# painting, can be used for any type. Pictures pinned to a quote in data/quotes_user.yaml ignore these labels.
+#   reflective = love & healing (heartbreak, letting go)   tender = happy love     family = family & friendship
+#   empowering = self-worth & resilience   cozy = calm     comfort = reassurance   gratitude, wit
+
+# Happy couples
+daylight_couple_bicycle_01.jpg: [tender]
+night_couple_desert_ridge_01.jpg: [tender]
+night_couple_lantern_dock_01.jpg: [tender]
+night_couple_old_town_01.jpg: [tender]
+rain_couple_porch_swing_01.jpg: [tender]
+snow_couple_cabin_porch_01.jpg: [tender]
+snow_couple_red_umbrella_01.jpg: [tender]
+golden_elderly_couple_autumn_bench_01.jpg: [tender, family]
+golden_riverside_earphones_01.jpg: [tender, family]
+
+# Parting and missing someone
+dusk_two_paths_01.jpg: [reflective]
+dusk_couple_train_platform_01.jpg: [reflective]
+dusk_empty_swing_01.jpg: [reflective, family]
+
+# Friends
+daylight_friends_bridge_01.jpg: [family, gratitude]
+
+# One person, or nobody
+daylight_meadow_path_01.jpg: [empowering, cozy, comfort, gratitude, reflective, wit]
+daylight_sunlit_chair_01.jpg: [empowering, cozy, comfort, gratitude, reflective, wit]
+morning_balcony_mug_01.jpg: [empowering, cozy, comfort, gratitude, wit]
+morning_railway_crossing_01.jpg: [empowering, cozy, comfort, reflective]
+morning_seaside_bicycle_01.jpg: [empowering, cozy, gratitude, reflective, wit]
+dusk_cliff_sea_01.jpg: [reflective, empowering, cozy]
+dusk_ferry_deck_01.jpg: [reflective, empowering, cozy, comfort]
+night_lake_campfire_01.jpg: [cozy, comfort, empowering, gratitude, reflective]
+night_library_candle_01.jpg: [cozy, comfort, empowering, reflective, wit]
+night_street_lamp_01.jpg: [reflective, comfort, empowering]
+rain_shop_awning_01.jpg: [reflective, comfort, cozy]
+rain_window_lamp_01.jpg: [reflective, comfort, cozy]
+snow_hill_village_01.jpg: [reflective, empowering, cozy, comfort]

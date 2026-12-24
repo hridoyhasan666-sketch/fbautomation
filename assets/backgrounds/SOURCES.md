@@ -4,8 +4,8 @@ Paintings are public domain (artists who died more than 100 years ago; faithful 
 Commons are public domain too). They were cropped to 9:16 and checked by eye: no visible faces, only figures
 from behind or far away. The page's own illustrations (made with Gemini) are not in the table: `dusk_cliff_sea_01.jpg`, `night_street_lamp_01.jpg`,
 `night_library_candle_01.jpg`, `snow_hill_village_01.jpg`, `rain_window_lamp_01.jpg`,
-`golden_riverside_earphones_01.jpg`, `golden_rooftop_laundry_01.jpg`, `morning_seaside_bicycle_01.jpg`,
-`morning_balcony_mug_01.jpg`, `morning_railway_crossing_01.jpg`. Every file in the table counts as a
+`golden_riverside_earphones_01.jpg`, `morning_seaside_bicycle_01.jpg`,
+`morning_balcony_mug_01.jpg`, `morning_railway_crossing_01.jpg`, and everything else listed in `labels.yaml`. Every file in the table counts as a
 painting; config `reels.painting_share` sets how often a reel uses paintings instead of illustrations.
 
 | File | Painting | License | Source |

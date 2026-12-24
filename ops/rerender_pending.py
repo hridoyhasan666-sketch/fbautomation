@@ -43,8 +43,8 @@ def main() -> None:
         if repick:
             if not bg or not all(b in paintings for b in bg):
                 continue
-            moods = [m for m in (quote or {}).get("mood", [])] + list(VIBES[vibe].get("backgrounds", []))
-            bg = pick_backgrounds(moods, max(1, len(bg)), kind="illustration")
+            bg = pick_backgrounds(list(VIBES[vibe].get("backgrounds", [])), max(1, len(bg)), kind="illustration",
+                                  vibe=vibe, quote_moods=(quote or {}).get("mood"))
             if all(b in paintings for b in bg):
                 print(f"[Rerender] {p['post_id']}: no illustrations for its moods yet, skipped.")
                 continue
