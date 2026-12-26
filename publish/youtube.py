@@ -11,46 +11,18 @@ Auth is an OAuth refresh token for the channel (make one with: python -m ops.you
 
 import json
 import os
-import re
 import tempfile
 import requests
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from utils.config import CONFIG, get_env
 from db.database import get_connection
+from generate.youtube_seo import build_snippet
 from render.card import resolve_path
 
 YT_CFG = CONFIG.get("youtube", {})
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
-
-# Facebook-only tags that make no sense on YouTube.
-FB_TAGS = {"#reels", "#fbreels", "#facebookreels", "#reelsfb"}
-
-
-def youtube_title(post: Dict[str, Any]) -> str:
-    text = (post.get("selected_hook") or post.get("topic") or "").strip()
-    text = re.sub(r"[<>]", "", text)
-    suffix = " #Shorts"
-    limit = 100 - len(suffix)
-    if len(text) > limit:
-        text = text[:limit - 1].rsplit(" ", 1)[0].rstrip(",;:-") + "…"
-    return (text or "Sincerely Yours") + suffix
-
-
-def youtube_description(post: Dict[str, Any]) -> str:
-    caption = post.get("full_caption", "")
-    text = re.sub(r"#\w+", lambda m: "" if m.group(0).lower() in FB_TAGS else m.group(0), caption)
-    text = re.sub(r"[<>]", "", re.sub(r"[ \t]{2,}", " ", text)).replace("\ufffd", "")
-    text = "\n".join(line.strip() for line in text.splitlines()).strip()
-    if "#shorts" not in text.lower():
-        text += " #shorts"
-    return text[:4900]
-
-
-def youtube_tags(description: str) -> List[str]:
-    tags = [t.lstrip("#") for t in re.findall(r"#\w+", description)]
-    return list(dict.fromkeys(tags))[:15]
 
 
 class YouTubePublisher:
@@ -111,12 +83,7 @@ class YouTubePublisher:
         else:
             status["privacyStatus"] = "public"  # Facebook time has (nearly) passed: go live now.
 
-        description = youtube_description(post)
-        meta = {
-            "snippet": {"title": youtube_title(post), "description": description, "tags": youtube_tags(description),
-                        "categoryId": str(YT_CFG.get("category_id", 22))},
-            "status": status,
-        }
+        meta = {"snippet": build_snippet(post), "status": status}
         size = os.path.getsize(path)
         try:
             start = requests.post(UPLOAD_URL, timeout=30, data=json.dumps(meta), headers={

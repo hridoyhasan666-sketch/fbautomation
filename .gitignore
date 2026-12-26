@@ -7,3 +7,6 @@ worker/.wrangler/
 data/rendered_reels/
 models/
 *.mp4
+
+# Titles planned for reels already on YouTube (ops/youtube_seo_update.py)
+data/youtube_seo_plan.json

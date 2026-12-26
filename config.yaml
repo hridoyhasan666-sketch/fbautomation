@@ -68,14 +68,12 @@ reels:
   picture_cooldown: 4          # a picture rests for this many reels before it is used again, when others fit
   painting_share: 0.25         # share of reels on classic paintings; the rest use the page's illustrations
   public_domain_share: 0.7     # share of quote reels that use a public-domain quote when one is free (copyright risk)
-  # Caption = a short line in the persona voice (Gemini) + "— Author, Book (Year)" + hashtags:
-  #   reach + niche + #Author + #Book + 1-2 themes Gemini picks from theme_hashtags + #SincerelyYours
+  # Caption = a short line in the persona voice (Gemini) + the vibe's own hashtags + #SincerelyYours.
+  # Five at most: Meta says captions with no more than five hashtags do best (creators.facebook.com, 2025-07-14).
   caption:
-    reach_hashtags: ["#reels", "#fbreels", "#quotes", "#quoteoftheday"]
-    niche_hashtags: ["#classicliterature", "#bookquotes", "#booklovers"]
-    theme_hashtags: ["#lifequotes", "#lovequotes", "#deepquotes", "#wisdom", "#philosophy", "#motivation",
-                     "#selfgrowth", "#mindfulness", "#hope", "#healing", "#inspiration", "#poetry", "#nostalgia"]
-    max_hashtags: 12
+    reach_hashtags: []         # added before the vibe's tags; broad ones like #reels say nothing about the topic
+    niche_hashtags: []         # the same, for quote reels only
+    max_hashtags: 5
   render:
     narrate: true              # the narrator reads every reel (page owner, 2026-12-26); false = captions and music only
     voice: "voice_ppzcf9jkn8xn"   # "Mix 1", the page's own Gemini voice (render/voice.py); free tier: 10 reels a day
@@ -210,6 +208,23 @@ youtube:
   uploads_per_day: 6      # stays inside the default YouTube API quota (10,000 units/day)
   max_attempts: 3         # give up on a reel after this many failed uploads (Facebook is unaffected)
   category_id: 22         # People & Blogs
+  language: "en"          # of the titles and the narrator
+  # Titles and descriptions (generate/youtube_seo.py, 2026-12-26). Each reel is built around one phrase from its
+  # vibe's list. They come from YouTube's own search suggestions: type a phrase into YouTube's search box and
+  # add it here only if YouTube suggests it. The first phrase of a list is the one used when Gemini fails.
+  hook_max_chars: 70      # the piece of the text that opens the title (always a whole thought); 100 is the total limit
+  max_hashtags: 3         # YouTube shows up to three next to the title; taken from the vibe's hashtags
+  channel_tags: ["sincerely yours", "sincerly yours"]
+  search_phrases:
+    reflective: ["deep quotes about love", "quotes about letting go", "quotes about moving on", "heartbreak quotes", "missing someone quotes", "emotional healing quotes"]
+    empowering: ["self worth quotes", "self respect quotes", "know your worth", "resilience quotes", "self confidence quotes", "deep quotes about life"]
+    cozy: ["inner peace quotes", "quotes about peace of mind", "peaceful quotes about life", "solitude quotes", "silence quotes", "quotes about letting go"]
+    tender: ["love quotes", "deep love quotes", "love quotes for him", "love quotes for her", "quotes about relationships"]
+    comfort: ["comforting words", "it's okay to rest", "emotional healing quotes", "quotes about being alone", "quotes about moving forward"]
+    family: ["family quotes", "friendship quotes", "missing home quotes", "missing someone quotes", "life quotes to live by"]
+    gratitude: ["gratitude quotes", "life quotes to live by", "quotes about life"]
+    wit: ["wise quotes about life", "deep quotes about life", "life quotes that hit hard", "quotes about relationships"]
+    default: ["deep quotes about life", "life quotes to live by"]
 
 pillars:
   money:

@@ -24,6 +24,7 @@ import yaml
 
 from utils.config import CONFIG
 from db.database import save_post, get_connection, get_recent_hooks, add_hook_to_history
+from generate.youtube_seo import write_seo
 from generate.quotes import load_reel_quotes, used_quote_ids, next_user_quote, QUESTIONS
 from render.quote_reel import render_letter_reel, render_quote_reel, render_text_reel, images_for_length
 
@@ -32,6 +33,11 @@ REEL_CFG = CONFIG.get("reels", {})
 VIBES: Dict[str, Dict] = CONFIG.get("reel_vibes", {})
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
 AUDIO_EXT = (".mp3", ".wav", ".m4a", ".ogg")
+
+# Search and recommendations go by what a post is about, so captions must say it (2026-12-26).
+CAPTION_TOPIC = ("The first sentence must name, in everyday words, the feeling or situation the text is about "
+                 "(for example missing someone, letting go, feeling tired). Don't bring in phones, apps, scrolling, "
+                 "notifications or social media unless the text itself is about them.")
 
 
 def _abs(path: str) -> str:
@@ -199,7 +205,8 @@ def write_vibe_text(vibe: str) -> Optional[Dict[str, Any]]:
             f"- Do not repeat or closely echo these recent openings:\n{avoid or '- (none)'}\n"
             f"{feedback}\n"
             "Write 3 different options. For each, also write the Facebook caption: 1 or 2 short sentences (at most "
-            "25 words) that add to the text without repeating it, and end with a gentle question that invites comments.\n"
+            "25 words) that add to the text without repeating it, and end with a gentle question that invites comments. "
+            f"{CAPTION_TOPIC}\n"
             'Return JSON: {"options": [{"lines": ["...", "..."], "caption": "..."}]}'
         )
         out = call_json(prompt, primary_key="draft", temperature=0.9) or {}
@@ -247,9 +254,10 @@ def write_quote_caption(q: Dict[str, Any]) -> str:
         prompt = (
             f"{_persona()}\n\nWrite the caption for a calm Facebook Reel that shows this quote:\n"
             f'"{q["text"]}"\n\n'
-            "ONE short caption: 1 or 2 sentences, at most 28 words. Plain warm words, connect it to modern life, no "
+            "ONE short caption: 1 or 2 sentences, at most 28 words. Plain warm words, no "
             "emojis, no hashtags, no exclamation marks, no years, no quote marks, don't repeat the quote or name the "
-            "author. End with a short, gentle question that invites comments.\n"
+            "author. End with a short, gentle question that invites comments. "
+            f"{CAPTION_TOPIC}\n"
             'Return JSON: {"caption": "..."}')
         line = ((call_json(prompt, primary_key="draft", temperature=0.8) or {}).get("caption") or "").strip().strip('"')
         if line and _style_ok(line)[0] and len(line.split()) <= 35 and "#" not in line:
@@ -261,6 +269,12 @@ def write_quote_caption(q: Dict[str, Any]) -> str:
         "Our great-grandparents read these words by lamplight. We scroll past them at midnight. Do they still land?",
         "Old ink, modern problem. Read it twice. Who would you send this to?",
     ])
+
+
+def add_youtube_seo(record: Dict[str, Any]) -> None:
+    """Adds the YouTube title and search phrase, so the title is shown in Telegram before approval."""
+    if CONFIG.get("youtube", {}).get("enabled", True):
+        record.update(write_seo(record))
 
 
 def build_hashtags(vibe: str, extra: List[str], quote: bool) -> List[str]:
@@ -275,7 +289,7 @@ def build_hashtags(vibe: str, extra: List[str], quote: bool) -> List[str]:
         if t and t.lower() not in seen:
             seen.add(t.lower())
             out.append(t)
-    return out[:int(cap.get("max_hashtags", 12))]
+    return out[:int(cap.get("max_hashtags", 5))]
 
 
 def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
@@ -392,6 +406,7 @@ def generate_letter_reel(letter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "card_image_path": "", "reel_video_path": _rel(out), "media_type": "reel", "media_key": media_key,
         "bg_assets": picture, "status": "pending_approval",
     }
+    add_youtube_seo(record)
     save_post(record)
     add_hook_to_history(letter["to"])
     print(f"[Reels] Created {post_id} [letter {number}] over {picture} ({info['seconds']}s); {left} letters left.")
@@ -481,6 +496,7 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
         "bg_assets": ",".join(used),
         "status": "pending_approval",
     }
+    add_youtube_seo(record)
     save_post(record)
     add_hook_to_history(hook)
     print(f"[Reels] Created {post_id} [{vibe}] {'quote ' + quote['id'] if quote else 'new text'} "

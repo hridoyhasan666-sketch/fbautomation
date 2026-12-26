@@ -55,6 +55,8 @@ class TelegramApprovalBot:
 
         answer = (f"🔒 <b>Details (only you see this):</b> {html.escape(post['source_line'])}\n"
                   if post.get("source_line") else "")
+        if post.get("yt_title"):
+            answer += f"▶️ <b>YouTube title:</b> {html.escape(post['yt_title'])}\n"
         text = (f"{html.escape(post.get('full_caption', ''))}\n\n{answer}"
                 f"<i>{html.escape(post['format'])} · {html.escape(post.get('pillar', ''))}</i>\n"
                 f"<i>Tap once - it is applied instantly and you will get the Facebook time in ~1 minute"

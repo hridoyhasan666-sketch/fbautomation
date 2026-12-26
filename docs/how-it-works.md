@@ -64,7 +64,9 @@ For each reel:
 4. **Render.** The narrator (`render/voice.py`, a Gemini voice) reads the text in the vibe's mood (`voice_style`), and each line appears as a handwritten caption while it is spoken. The music drops while the voice speaks. If the voice fails or its daily free limit is used up, the reel is made with captions and music only, and the Telegram message says `voice: OFF`; pictures push in slowly and dissolve into each other. The music is levelled to the same loudness for every reel.
 5. **Store.** The MP4 goes to Cloudflare R2 and the post is saved as `pending_approval` with `format = reel_<vibe>`. Telegram shows the vibe and the music track in the private "Details" line.
 
-**Caption and hashtags:** the caption line, then (for quotes) "— Author, Book (Year)", then up to 12 hashtags: broad reach tags (`#reels #fbreels #quotes #quoteoftheday`), the vibe's own tags (for example `#relatable #funny` or `#cozy #slowliving`), for quotes also book tags and `#Author #Book`, and `#SincerelyYours`. All of them are in `config.yaml` (`reels.caption` and `reel_vibes.<vibe>.hashtags`).
+**Caption and hashtags (Facebook):** the caption line, whose first sentence names what the reel is about, then at most 5 hashtags: the vibe's own four and `#SincerelyYours`. Meta says captions with no more than five do best. The author is never named. Settings: `config.yaml` (`reels.caption` and `reel_vibes.<vibe>.hashtags`).
+
+**YouTube title and description** (`generate/youtube_seo.py`): the title is a whole thought from the reel's own text plus one phrase people search for, for example `Love turns work into rest | Deep Quotes about Love`. Gemini picks both from the text and from the vibe's list in `youtube.search_phrases`; if it fails, the first phrase on the list is used. Letters become `A letter to the one who…`. The description holds the full text, the caption, the search phrase and 3 hashtags. Telegram shows the title before you approve. To retitle reels already on YouTube, see `docs/youtube_setup.md`.
 
 ### Guess-the-quote posts (switched off)
 
@@ -180,7 +182,8 @@ Each run follows the same steps: check out `main`, install Python 3.11 and `requ
 | `generation.enabled_formats` | Which formats are made: the seven `reel_<vibe>` formats now. Remove a vibe to stop making it; use `["guess_quote"]` for photocards |
 | `reel_vibes` | For each vibe: what Gemini writes, picture moods, pace, hashtags and how often it uses a classic quote |
 | `reels.render` | Default caption timing, loudness and watermark (each vibe's `pace` overrides the timing) |
-| `reels.caption` | Reach and book hashtags, maximum number of hashtags |
+| `reels.caption` | Maximum number of hashtags, and any extra ones |
+| `youtube.search_phrases` | The search phrases YouTube titles are built around, for each vibe |
 | `generation.daily_count` | Posts made per day (3) |
 | `meta.posts_per_day`, `daily_posting_windows_utc`, `min_gap_hours` | How many posts go out and when |
 | `meta.schedule_days_ahead` | How far ahead posts are scheduled (3 days) |

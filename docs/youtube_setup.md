@@ -42,6 +42,14 @@ Apply here: https://support.google.com/youtube/contact/yt_api_form (choose the a
 and say it is a personal tool uploading your own channel's videos). It usually takes a few days to a few weeks.
 If the first Shorts show "Locked (private)" in YouTube Studio, that is this audit, not a bug.
 
+## Retitle reels already on YouTube
+```
+python -m ops.youtube_seo_update            # shows the new titles, changes nothing
+python -m ops.youtube_seo_update --apply    # puts them on YouTube
+```
+This needs a login that may edit videos. If yours was made before 2026-12-26, do step 4 again and replace the
+token in `.env` and in the GitHub secret. The old titles are kept in `data/youtube_seo_plan.json`.
+
 ## Settings
 In `config.yaml` under `youtube:` you can turn it off with `enabled: false`, and change the daily cap
 (`uploads_per_day`, default 6, which fits the default API quota).

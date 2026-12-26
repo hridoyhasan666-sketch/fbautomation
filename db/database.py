@@ -141,7 +141,8 @@ def _ensure_tables_exist(conn: sqlite3.Connection):
     if "bg_assets" not in cols:
         cursor.execute("ALTER TABLE posts ADD COLUMN bg_assets TEXT")
     # YouTube Shorts copy of a reel (publish/youtube.py).
-    for col, kind in (("yt_video_id", "TEXT"), ("yt_uploaded_at", "TEXT"), ("yt_attempts", "INTEGER DEFAULT 0")):
+    for col, kind in (("yt_video_id", "TEXT"), ("yt_uploaded_at", "TEXT"), ("yt_attempts", "INTEGER DEFAULT 0"),
+                      ("yt_title", "TEXT"), ("yt_phrase", "TEXT")):
         if col not in cols:
             cursor.execute(f"ALTER TABLE posts ADD COLUMN {col} {kind}")
     # The reel's video message in Telegram, and when both its messages were cleaned up (bot/telegram_bot.py).
@@ -239,8 +240,8 @@ def save_post(post_data: Dict[str, Any], db_path: str = DEFAULT_DB_PATH):
             post_id, seed_id, candidate_id, format, pillar, selected_hook,
             body, source_line, full_caption, card_image_path, reel_video_path,
             status, telegram_message_id, scheduled_publish_time, fb_post_id, topic,
-            media_type, media_key, bg_assets
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            media_type, media_key, bg_assets, yt_title, yt_phrase
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             post_data["post_id"],
             post_data["seed_id"],
@@ -261,6 +262,8 @@ def save_post(post_data: Dict[str, Any], db_path: str = DEFAULT_DB_PATH):
             post_data.get("media_type", "card"),
             post_data.get("media_key"),
             post_data.get("bg_assets"),
+            post_data.get("yt_title"),
+            post_data.get("yt_phrase"),
         ))
         conn.commit()
 
