@@ -306,6 +306,21 @@ def pick_vibe_quote(vibe: str) -> Optional[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- build
 
+def render_options(vibe: str, pace: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Renderer settings for one reel: the general ones, the vibe's pace, and how the narrator reads this vibe."""
+    v = VIBES[vibe]
+    return {**REEL_CFG.get("render", {}), **(v.get("pace", {}) if pace is None else pace),
+            "voice_style": v.get("voice_style", "")}
+
+
+def audio_note(info: Dict[str, Any], music: Optional[str]) -> str:
+    """What the Telegram message says about the sound, so a reel that lost its voice is easy to spot."""
+    track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
+    if not REEL_CFG.get("render", {}).get("narrate"):
+        return f"music: {track}"
+    return f"voice: {'on' if info.get('voice') else 'OFF (Gemini voice failed or hit its limit)'} · music: {track}"
+
+
 def _store_video(post_id: str, out: str) -> Tuple[bool, Optional[str]]:
     """Uploads the video to R2. Returns (ok, key); the key is None when R2 isn't set up (local runs)."""
     from storage import r2
@@ -363,17 +378,16 @@ def generate_letter_reel(letter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     post_id = f"post-{uuid.uuid4().hex[:8]}"
     out = _abs(os.path.join(REEL_CFG.get("output_dir", "data/rendered_reels"), f"reel_{post_id}.mp4"))
     info = render_letter_reel(letter, number, [_abs(picture)], out, music=_abs(music) if music else None,
-                              options={**REEL_CFG.get("render", {}), **(cfg.get("pace") or {})})
+                              options=render_options(vibe, cfg.get("pace") or {}))
     ok, media_key = _store_video(post_id, out)
     if not ok:
         return None
-    track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
     caption = f"Letter No. {number}, for anyone who needs it.\n\n{cfg.get('question', '')}".strip()
     record = {
         "post_id": post_id, "seed_id": "letters", "candidate_id": letter["id"], "format": "reel_letter",
         "pillar": vibe, "topic": letter["id"], "selected_hook": letter["to"],
         "body": "\n".join([letter["to"]] + letter["lines"]),
-        "source_line": f"Your letter No. {number} ({left} left after this) · music: {track}",
+        "source_line": f"Your letter No. {number} ({left} left after this) · {audio_note(info, music)}",
         "full_caption": f"{caption}\n\n{' '.join(build_hashtags(vibe, [], quote=False))}",
         "card_image_path": "", "reel_video_path": _rel(out), "media_type": "reel", "media_key": media_key,
         "bg_assets": picture, "status": "pending_approval",
@@ -410,7 +424,7 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
             print(f"[Reels] Falling back to a classic quote ({vibe}).")
 
     v = VIBES[vibe]
-    options = {**REEL_CFG.get("render", {}), **v.get("pace", {})}
+    options = render_options(vibe)
     words = len((quote["text"] if quote else " ".join(text["lines"])).split())
     n = images_for_length(words, int(REEL_CFG.get("max_images", 3)))
     moods = list(v.get("backgrounds", []))
@@ -458,7 +472,7 @@ def generate_reel(vibe: str) -> Optional[Dict[str, Any]]:
         "topic": topic,
         "selected_hook": hook,
         "body": body,
-        "source_line": f"{note} · {v['label']} · music: {track}",
+        "source_line": f"{note} · {v['label']} · {audio_note(info, music)}",
         "full_caption": f"{caption}\n\n{' '.join(tags)}",
         "card_image_path": "",
         "reel_video_path": _rel(out),

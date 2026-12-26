@@ -3,14 +3,15 @@ Quote Reel renderer: 1080x1920 vertical video for Facebook Reels.
 
 Look: one to three calm illustrations (no faces), each with a very slow push-in and a soft dissolve
 between them, film grain, dust specks, drifting glow particles, a handwritten caption line by line,
-the script watermark, and soft copyright-free piano music. No voice by default: each caption stays
-on screen long enough to read slowly.
+the script watermark, and soft copyright-free piano music. With a voice, each caption is on screen while its
+line is spoken; without one, it stays long enough to read slowly.
 
 Two ways in:
     render_quote_reel(quote, images, out_path)        # used by the daily pipeline (generate/reels.py)
     python -m render.quote_reel reels/sample.yaml     # hand-written scenes, for manual tests
 
-Optional voice ("narrate": true, and in YAML reels with a voice section): Kokoro (Apache-2.0, offline,
+Optional voice ("narrate": true): a Gemini voice (id "voice_...", see render/voice.py; if it fails the reel is
+made without a voice) or, for tests and YAML reels with a voice section, Kokoro (Apache-2.0, offline,
 kokoro-onnx). Model files are not in the repo: set KOKORO_DIR to a folder holding kokoro-v1.0.onnx and
 voices-v1.0.bin (default models/kokoro). The voice is kept dry, and the music ducks under it.
 
@@ -32,6 +33,8 @@ import numpy as np
 import yaml
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+from render.voice import VoiceError, is_gemini_voice, speak
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(BASE_DIR, "assets", "fonts")
 CAPTION_FONT = os.path.join(FONT_DIR, "GochiHand-Regular.ttf")
@@ -44,7 +47,9 @@ MIN_SECONDS, MAX_SECONDS = 3.0, 90.0   # hard limits; the usual minimum is the "
 
 # Calm and slow by default. No voice: captions are timed for slow reading over soft music.
 DEFAULTS = {
-    "narrate": False,          # True = read the lines aloud with Kokoro (needs the voice model)
+    "narrate": False,          # True = read the lines aloud with "voice"
+    "voice_style": "",         # Gemini voice: how to read this reel (its mood)
+    "voice_lead_in": 1.6,      # Gemini voice: music alone before the first word
     "read_base": 1.4,          # silent mode: seconds a caption stays, plus...
     "read_per_word": 0.42,     # ...this much per word (slow reading pace)
     "loudness": -16,           # target LUFS of the final mix
@@ -85,6 +90,17 @@ def audio_seconds(path: str) -> float:
         return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
     except Exception:
         return 0.0
+
+
+def measure_lufs(cmd: List[str], graph: str, norm: str) -> float:
+    """Loudness (LUFS) of a mix before levelling. `norm` is the part of the graph that would level it."""
+    probe = graph.replace(norm, norm.split("loudnorm=")[0] + "ebur128")
+    r = subprocess.run([cmd[0], "-hide_banner", *cmd[1:], "-filter_complex", probe, "-map", "[a]", "-f", "null", "-"],
+                       capture_output=True, text=True, errors="replace")
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    if r.returncode != 0 or not found:
+        raise RuntimeError(f"could not measure loudness: {r.stderr[-300:]}")
+    return float(found[-1])
 
 
 def split_quote(text: str, max_words: int = 7, min_words: int = 3) -> List[str]:
@@ -436,7 +452,15 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     rng = np.random.default_rng(seed)
 
     narrate = bool(o["narrate"])
-    if narrate:
+    natural: List[float] = []      # Gemini voice: the pause it left after each line
+    if narrate and is_gemini_voice(o["voice"]):
+        try:
+            voices, natural = speak([s.get("say", "") for s in segments], o["voice"], o["voice_style"])
+        except VoiceError as e:
+            print(f"[Reel] No voice, captions and music only: {e}")
+            narrate = False
+            voices = [np.zeros(0, dtype=np.float32) for _ in segments]
+    elif narrate:
         voices = synth_lines([s.get("say", "") for s in segments], o["voice"], float(o["voice_speed"]))
     else:
         voices = [np.zeros(0, dtype=np.float32) for _ in segments]
@@ -445,6 +469,8 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     durations, voice_at = [], []
     for i, (seg, a) in enumerate(zip(segments, voices)):
         lead = float(o["lead_in"]) if i == 0 else 0.25
+        if natural and i == 0:
+            lead = float(o["voice_lead_in"])
         if narrate:
             spoken = len(a) / VOICE_SR
         else:
@@ -454,6 +480,8 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
             after = float(o["tail"])
         elif seg.get("pause") is not None:
             after = float(seg["pause"])
+        elif natural:
+            after = min(max(natural[i] - 0.25, 0.35), 1.6)      # the next line starts 0.25 s into its caption
         else:
             ends_sentence = re.search(r"[.!?…]['\"”’]?$", (seg.get("say") or seg.get("text", "")).strip()) is not None
             after = float(o["sentence_pause"] if ends_sentence else o["line_pause"])
@@ -579,6 +607,10 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
                   f"[{m}:a]{music_in},volume={float(o['music_volume'])},{fade}[mu];"
                   f"[mu][key]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=500[duck];"
                   f"[v][duck]amix=inputs=2:normalize=0:duration=longest,{norm}[a]")
+            # One fixed gain for the whole reel: loudnorm rides the level and would lift the ducked music back up.
+            gain = float(o["loudness"]) - measure_lufs([ff, *args], fc, norm)
+            fc = fc.replace(norm, f"apad,atrim=0:{T:.3f},volume={gain:.2f}dB,alimiter=limit=0.84:level=false,"
+                                  f"aresample={AUDIO_SR}")
         elif voice_wav:
             v = add("-i", voice_wav)
             fc = f"[{v}:a]{voice_chain},{norm}[a]"
@@ -603,7 +635,7 @@ def _render(images: List[str], segments: List[Dict], out_path: str, opts: Dict,
     print(f"[Reel] {out_path}  ({T:.1f}s, {len(set(s['img'] for s in segments))} images, "
           f"{len(segments)} lines, {size_mb:.1f} MB)")
     return {"path": out_path, "seconds": round(T, 2), "width": W, "height": H, "size_mb": round(size_mb, 1),
-            "images": len(set(s["img"] for s in segments))}
+            "images": len(set(s["img"] for s in segments)), "voice": narrate}
 
 
 # ---------------------------------------------------------------- public API
@@ -619,7 +651,7 @@ def plan_segments(quote: Dict, n_images: int, reveal: bool = True, max_words: in
     elif reveal:
         segs[-1]["pause"] = 1.6
         segs.append({"img": n_images - 1, "text": f"— {quote['author']}", "sub": quote.get("book", ""),
-                     "say": f"{quote['author']}."})
+                     "say": ""})      # the name is shown, not read
     else:
         segs.append({"img": n_images - 1, "text": "— ?", "say": ""})
     return segs
@@ -662,11 +694,13 @@ def render_letter_reel(letter: Dict, number: int, images: List[str], out_path: s
     body = [ln.strip() for ln in letter["lines"] if ln.strip()]
     n = max(1, min(len(images), len(body) + 1))
     per = (len(body) + 1) / n
-    segs = [{"img": 0, "text": letter["to"], "sub": f"Letter No. {number}", "size": 96, "instant": True, "pause": 0.6}]
-    segs += [{"img": min(int((i + 1) / per), n - 1), "text": ln, "size": 66} for i, ln in enumerate(body)]
-    segs.append({"img": n - 1, "text": "Sincerely yours", "sub": "another letter soon", "size": 124, "script": True,
+    segs = [{"img": 0, "text": letter["to"], "sub": f"Letter No. {number}", "size": 96, "instant": True, "pause": 0.6,
+             "say": letter["to"]}]
+    segs += [{"img": min(int((i + 1) / per), n - 1), "text": ln, "say": ln, "size": 66} for i, ln in enumerate(body)]
+    segs.append({"img": n - 1, "text": "Sincerely yours", "say": "Sincerely yours.",
+                 "sub": "another letter soon", "size": 124, "script": True,
                  "hide_watermark": True})
-    opts = {**(options or {}), "lead_in": 0.0}
+    opts = {**(options or {}), "lead_in": 0.0, "voice_lead_in": 0.6}
     return _render(images[:n], segs, out_path, opts, music=music,
                    seed=seed if seed is not None else zlib.crc32(letter["to"].encode()) % 10_000)
 

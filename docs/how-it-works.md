@@ -4,7 +4,7 @@ Sincerely Yours is an automated content engine for the Facebook Page of the same
 
 Everything runs on GitHub Actions, so no computer has to stay on. A free Cloudflare Worker makes the Telegram Approve / Reject buttons respond instantly, and a weekly job reads engagement and shifts the content mix toward what performs.
 
-The current content is vibe reels: short on-screen text (no voice) over one to three no-face pictures and copyright-free music. Each reel has one of seven vibes, from Relatable & Chaotic Humor to Cozy & Calming, and the text, music, pictures and pace all match that vibe. Guess-the-quote photocards and the older written formats (then vs now, forgotten habits, short stories) can be switched back on in `config.yaml`.
+The current content is vibe reels: short on-screen text, read aloud by the page's narrator, over one to three no-face pictures and copyright-free music. Each reel has one of seven vibes, from Relatable & Chaotic Humor to Cozy & Calming, and the text, music, pictures and pace all match that vibe. Guess-the-quote photocards and the older written formats (then vs now, forgotten habits, short stories) can be switched back on in `config.yaml`.
 
 ```
 generate (02:00 UTC) → vibe reel → R2 storage → Telegram (you tap Approve)
@@ -61,7 +61,7 @@ For each reel:
 1. **Text.** Gemini writes 2–5 short lines in your persona (`personas/core.md`) for the vibe, plus a short Facebook caption that ends with a question or a "tag someone" line. The text must pass the same style checks as other posts (no emojis, banned AI words, links or exact years) and must not echo recent reels. For Reflective and Cozy, some reels use a checked public-domain quote instead, ending on the author and book. If Gemini fails three times, the reel uses a calm classic quote instead: never filler.
 2. **Pictures.** 1 picture for short text, 2 for medium, 3 for long, from the vibe's mood folders in `assets/backgrounds/`, least recently used first. No picture shows a face.
 3. **Music.** A track from the vibe's folder, least recently used first. Every track is public domain or CC0 (`assets/audio/SOURCES.md`).
-4. **Render.** No voice. Each line appears as a handwritten caption and stays long enough to read at the vibe's pace; pictures push in slowly and dissolve into each other. The music is levelled to the same loudness for every reel.
+4. **Render.** The narrator (`render/voice.py`, a Gemini voice) reads the text in the vibe's mood (`voice_style`), and each line appears as a handwritten caption while it is spoken. The music drops while the voice speaks. If the voice fails or its daily free limit is used up, the reel is made with captions and music only, and the Telegram message says `voice: OFF`; pictures push in slowly and dissolve into each other. The music is levelled to the same loudness for every reel.
 5. **Store.** The MP4 goes to Cloudflare R2 and the post is saved as `pending_approval` with `format = reel_<vibe>`. Telegram shows the vibe and the music track in the private "Details" line.
 
 **Caption and hashtags:** the caption line, then (for quotes) "— Author, Book (Year)", then up to 12 hashtags: broad reach tags (`#reels #fbreels #quotes #quoteoftheday`), the vibe's own tags (for example `#relatable #funny` or `#cozy #slowliving`), for quotes also book tags and `#Author #Book`, and `#SincerelyYours`. All of them are in `config.yaml` (`reels.caption` and `reel_vibes.<vibe>.hashtags`).
@@ -99,7 +99,7 @@ Every post gets a 1080 × 1350 portrait card, drawn in code with Pillow by `rend
 - **Written-post card** (`render_card`): the same dark background with a gold format label, the post's card text, and a footer with the page name.
 - **Fonts:** Windows serif fonts locally, DejaVu or Liberation Serif on GitHub's Ubuntu runners.
 
-**Reels** (`render/quote_reel.py`, through `render_text_reel()` for new text and `render_quote_reel()` for quotes) are 1080 × 1920 MP4s that follow Facebook's Reels specs: H.264, yuv420p, a steady 30 fps, a keyframe every 2 seconds, AAC audio at 48 kHz, 3 to 90 seconds. Each takes about 1–3 minutes to render. There is no voice; a voice can be switched back on with `reels.render.narrate: true` (it then needs the Kokoro model in `models/kokoro/` and the packages listed at the bottom of `requirements-reels.txt`). Hand-written reels can still be made from a YAML file with `python -m render.quote_reel reels/<name>.yaml`.
+**Reels** (`render/quote_reel.py`, through `render_text_reel()` for new text and `render_quote_reel()` for quotes) are 1080 × 1920 MP4s that follow Facebook's Reels specs: H.264, yuv420p, a steady 30 fps, a keyframe every 2 seconds, AAC audio at 48 kHz, 3 to 90 seconds. Each takes about 1–3 minutes to render. The narrator is switched on or off with `reels.render.narrate`; `reels.render.voice` is the Gemini voice ID, and each reel is one request (the free tier allows 10 a day per speech model). Hand-written reels can still be made from a YAML file with `python -m render.quote_reel reels/<name>.yaml`.
 
 `render/reel.py` is an older placeholder and is not used.
 

@@ -7,6 +7,7 @@ Telegram message is marked as replaced (buttons removed) and the new version is 
 Run by .github/workflows/rerender-pending.yml.
 """
 import os
+import re
 import sys
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +15,8 @@ sys.path.insert(0, BASE_DIR)
 from bot.telegram_bot import TelegramApprovalBot  # noqa: E402
 from db.database import get_connection  # noqa: E402
 from generate.quotes import load_reel_quotes  # noqa: E402
-from generate.reels import REEL_CFG, VIBES, _abs, painting_paths, pick_backgrounds, pick_music  # noqa: E402
+from generate.reels import (VIBES, _abs, audio_note, painting_paths, pick_backgrounds,  # noqa: E402
+                            pick_music, render_options)
 from render.quote_reel import render_quote_reel, render_text_reel  # noqa: E402
 from storage import r2  # noqa: E402
 
@@ -53,16 +55,16 @@ def main() -> None:
             print(f"[Rerender] {p['post_id']}: pictures missing, skipped.")
             continue
         music = pick_music(vibe)
-        options = {**REEL_CFG.get("render", {}), **VIBES[vibe].get("pace", {})}
+        options = render_options(vibe)
         out = _abs(p["reel_video_path"])
         os.makedirs(os.path.dirname(out), exist_ok=True)
         try:
             if quote:
-                render_quote_reel(quote, images, out, music=_abs(music) if music else None,
-                                  reveal=True, options=options)
+                info = render_quote_reel(quote, images, out, music=_abs(music) if music else None,
+                                         reveal=True, options=options)
             else:
-                render_text_reel(p["body"].split("\n"), images, out, music=_abs(music) if music else None,
-                                 options=options)
+                info = render_text_reel(p["body"].split("\n"), images, out, music=_abs(music) if music else None,
+                                        options=options)
         except Exception as e:
             print(f"[Rerender] {p['post_id']}: render failed: {e}")
             continue
@@ -75,8 +77,7 @@ def main() -> None:
                 bot.notify(f"⚠️ Re-render stopped: {e}")
                 break
 
-        track = os.path.splitext(os.path.basename(music))[0] if music else "no music"
-        source_line = p["source_line"].rsplit("music: ", 1)[0] + f"music: {track}"
+        source_line = re.sub(r"(voice: [^·]* · )?music: .*$", "", p["source_line"]) + audio_note(info, music)
         with get_connection() as conn:
             conn.execute("UPDATE posts SET source_line = ?, bg_assets = ? WHERE post_id = ?",
                          (source_line, ",".join(bg), p["post_id"]))

@@ -77,10 +77,10 @@ reels:
                      "#selfgrowth", "#mindfulness", "#hope", "#healing", "#inspiration", "#poetry", "#nostalgia"]
     max_hashtags: 12
   render:
-    narrate: false             # voice off until a new one is picked (bm_george rejected 2026-12-14); see voice-samples.yml
-    voice: "bm_george"         # Kokoro voice used when narrate is true
-    voice_speed: 0.8           # slow and calm (1.0 = normal)
-    music_volume: 0.25         # soft music under the voice
+    narrate: true              # the narrator reads every reel (page owner, 2026-12-26); false = captions and music only
+    voice: "voice_ppzcf9jkn8xn"   # "Mix 1", the page's own Gemini voice (render/voice.py); free tier: 10 reels a day
+    voice_speed: 0.8           # Kokoro test voices only (ops/voice_samples.py)
+    music_volume: 0.5          # music between spoken lines; it drops about 10 dB more while the voice speaks
     read_base: 1.4             # seconds each caption stays on screen...
     read_per_word: 0.42        # ...plus this per word (raise both for slower)
     line_pause: 0.9            # extra seconds after a line
@@ -96,6 +96,7 @@ reels:
 reel_vibes:
   humor:
     label: "Relatable & Chaotic Humor"
+    voice_style: "light and amused, telling a friend a funny story"
     brief: "Relatable, slightly chaotic everyday humor about modern life: phones, group chats, Monday mornings, online shopping, sleep schedules, adulting. The kind of thing people tag a friend in. Set it up plainly and land the punchline in the last line."
     backgrounds: [daylight, morning, golden]
     quote_share: 0
@@ -103,6 +104,7 @@ reel_vibes:
     hashtags: ["#relatable", "#funny", "#humor", "#mood"]
   reflective:
     label: "Love & Healing"
+    voice_style: "quiet, aching and tender, last words almost fading"
     brief: "Love and relationships, and healing from a broken heart: genuine love, emotional connection, loyalty, unrequited love, heartbreak, letting go, losing someone, accepting reality, moving on, finding yourself and happiness again after it. Simple words, a little ache, no clichés, no melodrama."
     backgrounds: [dusk, night, rain]
     quote_share: 0.9
@@ -110,6 +112,7 @@ reel_vibes:
     hashtags: ["#lovequotes", "#heartbreak", "#healing", "#deepquotes"]
   satisfying:
     label: "Satisfying"
+    voice_style: "calm and content, savouring small details"
     brief: "Small satisfying moments and things clicking into place: a clean desk, a list with everything ticked, the perfect fit, the first sip of coffee, a quiet room after a long day. Sensory and specific, each line a tiny relief."
     backgrounds: [daylight, golden, morning]
     quote_share: 0
@@ -117,6 +120,7 @@ reel_vibes:
     hashtags: ["#satisfying", "#smallpleasures", "#simplejoys", "#slowliving"]
   empowering:
     label: "Self-Worth & Resilience"
+    voice_style: "poetic, quiet strength, resolute ending, never shouting"
     brief: "Self-respect and resilience: knowing your value, setting boundaries, choosing yourself, dignity, refusing to settle for less; overcoming hardship, discipline, rebuilding yourself, quiet strength in hard times. Firm and kind, never preachy, no hustle-culture or 'never give up' clichés."
     backgrounds: [morning, daylight]
     quote_share: 0.9
@@ -124,6 +128,7 @@ reel_vibes:
     hashtags: ["#selfworth", "#selfrespect", "#resilience", "#selfgrowth"]
   aspirational:
     label: "Aspirational & Playful"
+    voice_style: "hopeful and playful, a slight smile"
     brief: "Light, dreamy and playful: the life someone is quietly building, small adventures, a future self, little wins. Hopeful and fun, with a wink."
     backgrounds: [morning, golden, daylight]
     quote_share: 0
@@ -131,6 +136,7 @@ reel_vibes:
     hashtags: ["#dreambig", "#positivevibes", "#goals", "#inspiration"]
   energetic:
     label: "Energetic & Curious"
+    voice_style: "curious and bright, still warm"
     brief: "Lively curiosity about everyday life then and now: well-known, true things about how people lived a century ago compared with today, told in a way that makes people think 'wait, really?'. Only general, widely known facts: never invent numbers, names, dates or specifics."
     backgrounds: [daylight, morning]
     quote_share: 0
@@ -138,6 +144,7 @@ reel_vibes:
     hashtags: ["#didyouknow", "#curious", "#history", "#learnsomethingnew"]
   cozy:
     label: "Calm & Inner Peace"
+    voice_style: "calm, warm and settled, peaceful"
     brief: "Calmness and inner peace: emotional maturity, silence, acceptance, patience, solitude, mindfulness, letting things go, not reacting to everything, rest without guilt. Gentle and slow, like a deep breath."
     backgrounds: [golden, snow, rain]
     quote_share: 0.9
@@ -146,6 +153,7 @@ reel_vibes:
   # Extra lanes from the quote standard (added 2026-12-16), each starting with a small share.
   tender:
     label: "Tender Love"
+    voice_style: "soft and in love, a faint smile, close and gentle"
     brief: "Short, pure-feeling love lines someone would send to their person: missing them, choosing them, the small ways love shows. Warm and honest, never cheesy or dramatic."
     backgrounds: [golden, dusk, night]
     quote_share: 0.9
@@ -153,6 +161,7 @@ reel_vibes:
     hashtags: ["#lovequotes", "#love", "#romantic", "#soulmate"]
   comfort:
     label: "Comfort & Permission"
+    voice_style: "calm, reassuring and kind"
     brief: "Gentle reassurance for someone tired after a long day: it's okay to rest, to not have it all figured out, to go slowly. Like a kind friend's hand on the shoulder. No preaching."
     backgrounds: [night, rain, golden]
     quote_share: 0.9
@@ -160,6 +169,7 @@ reel_vibes:
     hashtags: ["#selfcare", "#youareenough", "#gentlereminder", "#mentalhealth"]
   family:
     label: "Family & Friendship"
+    voice_style: "nostalgic and grateful, remembering someone dear"
     brief: "Parents, grandparents, home, siblings and old friends: what they gave us, missing them, realising it later in life. Simple, specific and warm."
     backgrounds: [golden, morning, daylight]
     quote_share: 0.9
@@ -167,6 +177,7 @@ reel_vibes:
     hashtags: ["#family", "#friendship", "#parents", "#home"]
   gratitude:
     label: "Gratitude & Small Joys"
+    voice_style: "quiet wonder, gently hopeful"
     brief: "Quiet thankfulness: noticing the good in an ordinary day, the people and small things that are already enough. Calm and sincere, never toxic-positive."
     backgrounds: [morning, daylight, golden]
     quote_share: 0.9
@@ -174,6 +185,7 @@ reel_vibes:
     hashtags: ["#gratitude", "#grateful", "#simplejoys", "#thankful"]
   wit:
     label: "Wit with a Truth"
+    voice_style: "dry and knowing, slight smile, understated punchline"
     brief: "One sharp, simple line about love, people or life that makes the reader smile and nod because it is true. Not a joke, not a random observation about phones or chores."
     backgrounds: [daylight, golden]
     quote_share: 0.9
