@@ -49,7 +49,7 @@ MIN_SECONDS, MAX_SECONDS = 3.0, 90.0   # hard limits; the usual minimum is the "
 DEFAULTS = {
     "narrate": False,          # True = read the lines aloud with "voice"
     "voice_style": "",         # Gemini voice: how to read this reel (its mood)
-    "voice_lead_in": 1.6,      # Gemini voice: music alone before the first word
+    "voice_lead_in": 0.6,      # Gemini voice: music alone before the first word
     "read_base": 1.4,          # silent mode: seconds a caption stays, plus...
     "read_per_word": 0.42,     # ...this much per word (slow reading pace)
     "loudness": -16,           # target LUFS of the final mix
@@ -666,6 +666,7 @@ def render_quote_reel(quote: Dict, images: List[str], out_path: str, music: Opti
     opts = dict(options or {})
     segs = plan_segments(quote, len(images), reveal=reveal,
                          max_words=int(opts.get("max_words_per_line") or DEFAULTS["max_words_per_line"]))
+    segs[0]["instant"] = True      # the first frame already shows the words (it may become the cover)
     used = sorted(set(s["img"] for s in segs))
     return _render([images[i] for i in used], segs, out_path, opts, music=music,
                    seed=seed if seed is not None else zlib.crc32(quote["text"].encode()) % 10_000)
@@ -681,6 +682,7 @@ def render_text_reel(lines: List[str], images: List[str], out_path: str, music: 
     n = max(1, min(len(images), len(lines)))
     per = len(lines) / n
     segs = [{"img": min(int(i / per), n - 1), "text": ln, "say": ln} for i, ln in enumerate(lines)]
+    segs[0]["instant"] = True      # the first frame already shows the words (it may become the cover)
     return _render(images[:n], segs, out_path, dict(options or {}), music=music,
                    seed=seed if seed is not None else zlib.crc32(" ".join(lines).encode()) % 10_000)
 
@@ -700,7 +702,7 @@ def render_letter_reel(letter: Dict, number: int, images: List[str], out_path: s
     segs.append({"img": n - 1, "text": "Sincerely yours", "say": "Sincerely yours.",
                  "sub": "another letter soon", "size": 124, "script": True,
                  "hide_watermark": True})
-    opts = {**(options or {}), "lead_in": 0.0, "voice_lead_in": 0.6}
+    opts = {**(options or {}), "lead_in": 0.0}
     return _render(images[:n], segs, out_path, opts, music=music,
                    seed=seed if seed is not None else zlib.crc32(letter["to"].encode()) % 10_000)
 
